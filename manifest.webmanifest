@@ -1,0 +1,16 @@
+{
+  "name": "신약 가치평가 (rNPV)",
+  "short_name": "rNPV",
+  "description": "신약 파이프라인 rNPV 계산기 — 벤치마크 자동 입력, 지역별 피크매출, 민감도, 기술이전",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F4F6F9",
+  "theme_color": "#F4F6F9",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
