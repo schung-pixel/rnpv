@@ -966,6 +966,28 @@ function showValue(f) {
   if (f.need) f.el.classList.toggle("need", !has(v));
   f.el.classList.remove("bad");
 }
+// 치료영역(PoS) 드롭다운: 선택한 적응증에 맞는 범주만 표시. 적응증을 바꾸면 권장값으로 자동 지정
+function taRec(ind) { const ep = D.epi.find((r) => r[0] === ind); return ep ? ep[19] : null; }
+function taAllowed(ind) {
+  const ep = D.epi.find((r) => r[0] === ind); if (!ep) return L["치료영역"].slice();
+  const avg = L["치료영역"].filter((x) => x.startsWith("전체평균"));
+  const ok = ep[1] === "신경퇴행" ? ["신경질환", "희귀질환(비항암)", "만성 고유병률 질환"]
+    : ep[19].startsWith("항암") ? [ep[19], "항암-전체", "항암-면역항암(IO)"] : [ep[19]];
+  if (!ok.includes(ep[19])) ok.unshift(ep[19]);
+  return L["치료영역"].filter((x) => ok.includes(x) || avg.includes(x));
+}
+function fillTaOptions() {
+  const sel = document.getElementById("s_ta"); if (!sel) return;
+  const ok = taAllowed(S.indication), names = ok.slice();
+  if (S.ta && !names.includes(S.ta)) names.push(S.ta); // 불러온 시나리오가 불일치일 때 값 유지
+  sel.innerHTML = "";
+  for (const n of names) { const op = document.createElement("option"); op.value = n; op.textContent = ok.includes(n) ? n : n + "  ⚠ 적응증 불일치"; sel.append(op); }
+  sel.value = S.ta; ddSync(sel);
+}
+function taWarnFix(r) {
+  const i = r.warnings.findIndex((x) => x.startsWith("ℹ PoS 치료영역이 적응증 권장값"));
+  if (i >= 0 && !taAllowed(S.indication).includes(S.ta)) r.warnings[i] = "⚠ PoS 치료영역(" + S.ta + ")이 적응증과 맞지 않음. 권장값 " + taRec(S.indication) + "으로 바꾸거나 근거를 확인하세요.";
+}
 // 바이오마커 드롭다운: 선택한 적응증에 해당하는 항목만 표시 ("없음"은 항상 포함)
 function biomAllowed(ind) { return D.biom.filter((x) => x[0] === "없음" || x[1] === ind).map((x) => x[0]); }
 function fillBiomOptions() {
@@ -979,7 +1001,7 @@ function fillBiomOptions() {
   sel.disabled = none; sel.title = none ? "이 적응증에 등록된 바이오마커가 없습니다" : "";
   ddSync(sel);
 }
-function syncForm() { fillBiomOptions(); FIELDS.forEach(showValue); $("#projName").value = S.name || ""; }
+function syncForm() { fillTaOptions(); fillBiomOptions(); FIELDS.forEach(showValue); $("#projName").value = S.name || ""; }
 function refreshPlaceholders() { for (const f of FIELDS) if (f.mode === "ov") paintOv(f); }
 // 벤치마크 칸: 값이 있으면 잠금(누르면 시트), 자료가 없으면 직접 입력 필수 칸으로 열어 둠
 function benchVal(f) { if (!f.bench || !R) return null; let b; try { if (f.miss && f.miss(R)) return null; b = f.bench(R); } catch (e) { return null; } return (typeof b === "number" && isFinite(b)) ? b : null; }
@@ -1245,10 +1267,14 @@ function buildInputs() {
   const indField = selectField(["indication"], L["적응증"]);
   core.append(row("적응증", `<span id="indNote"></span>`, indField, true));
   indField.querySelector("select").addEventListener("change", () => {
-    if (!biomAllowed(S.indication).includes(S.biomarker)) { S.biomarker = "없음"; toast("적응증이 바뀌어 바이오마커를 '없음'으로 되돌렸습니다."); }
-    fillBiomOptions();
+    const rec = taRec(S.indication), msgs = [];
+    if (rec && S.ta !== rec) { S.ta = rec; msgs.push("치료영역을 권장값 '" + rec + "'(으)로 바꿨습니다."); }
+    if (!biomAllowed(S.indication).includes(S.biomarker)) { S.biomarker = "없음"; msgs.push("바이오마커를 '없음'으로 되돌렸습니다."); }
+    if (msgs.length) toast("적응증이 바뀌어 " + msgs.join(" "));
+    fillTaOptions(); fillBiomOptions();
+    if (msgs.length) recompute();
   });
-  core.append(row("치료영역 (PoS)", "BIO/Informa 2011–2020", selectField(["ta"], L["치료영역"])));
+  core.append(row("치료영역 (PoS)", "BIO/Informa 2011–2020, 적응증에 맞는 범주만 선택 가능", selectField(["ta"], taAllowed(S.indication))));
   core.append(row("모달리티 보정", "선택형, 소표본 주의", selectField(["modality"], L["모달리티"])));
   core.append(row("현재 개발 단계 (진행 중)", "진입 후 아직 통과 전. 1상 종료 후 2상 진입 전이면 2상 0%", selectField(["stage"], L["개발단계"])));
   core.append(row("현재 단계 진행률", "0% = 막 진입(IND 승인 또는 첫 투약). PoS는 그대로", inputField(["progress"], "pct", "val", { min: 0, max: 0.95 })));
@@ -1387,7 +1413,7 @@ function recompute() {
   requestAnimationFrame(() => { rafPending = false; runNow(); });
 }
 function runNow() {
-  try { R = E.compute(S, D); }
+  try { R = E.compute(S, D); taWarnFix(R); }
   catch (e) { toast("계산 오류: " + e.message); return; }
   refreshPlaceholders();
   renderContext();
