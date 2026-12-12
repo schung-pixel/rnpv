@@ -1228,6 +1228,11 @@ function section(title, hint, open) {
   const b = document.createElement("div"); b.className = "secbody"; d.append(b);
   $("#paneIn").append(d); return b;
 }
+function coreBody() {
+  let d = document.getElementById("secCore");
+  if (!d) { section("핵심 입력", "자산, 적응증, 개발 단계", true); d = $("#paneIn").lastElementChild; d.id = "secCore"; d.classList.add("core"); $("#paneIn").prepend(d); }
+  return d.querySelector(".secbody");
+}
 function noteEl(id, cls = "note") { const n = document.createElement("div"); n.className = cls; n.id = id; return n; }
 
 function openDiscGuide() {
@@ -1236,7 +1241,21 @@ function openDiscGuide() {
   openPopup("할인율 기준별 사용 가이드", items + `<details class="mini" data-k="discfoot"><summary>유의사항</summary><p class="note">'언제 쓰나'는 각 수치의 출처 성격에 근거한 작성자 판단이며 업계 합의 규칙이 아닙니다. 선택한 할인율은 기술이전 탭에도 동일하게 적용됩니다. 어느 기준이든 민감도 탭의 할인율 ±%p로 범위를 확인하세요. 한국 기술특례 공모가 산정의 할인율 20–30%는 PER 방식의 할인율로 rNPV 할인율이 아닙니다.</p></details>`);
 }
 function buildInputs() {
-  let b = section("1. 기본 가정", "기준연도, 환율, 할인율, 세율", true);
+  const core = coreBody();
+  const indField = selectField(["indication"], L["적응증"]);
+  core.append(row("적응증", `<span id="indNote"></span>`, indField, true));
+  indField.querySelector("select").addEventListener("change", () => {
+    if (!biomAllowed(S.indication).includes(S.biomarker)) { S.biomarker = "없음"; toast("적응증이 바뀌어 바이오마커를 '없음'으로 되돌렸습니다."); }
+    fillBiomOptions();
+  });
+  core.append(row("치료영역 (PoS)", "BIO/Informa 2011–2020", selectField(["ta"], L["치료영역"])));
+  core.append(row("모달리티 보정", "선택형, 소표본 주의", selectField(["modality"], L["모달리티"])));
+  core.append(row("현재 개발 단계 (진행 중)", "진입 후 아직 통과 전. 1상 종료 후 2상 진입 전이면 2상 0%", selectField(["stage"], L["개발단계"])));
+  core.append(row("현재 단계 진행률", "0% = 막 진입(IND 승인 또는 첫 투약). PoS는 그대로", inputField(["progress"], "pct", "val", { min: 0, max: 0.95 })));
+  core.append(row("바이오마커", `<span id="biomNote"></span>`, selectField(["biomarker"], biomAllowed(S.indication))));
+  core.append(row("바이오마커 환자선별", "선별 시 2상과 3상 PoS 상향", selectField(["bioSel"], L["예/아니오"])));
+  core.append(row("치료 차수", `<span id="lineNote"></span>`, selectField(["line"], L["치료 차수"])));
+  let b = section("1. 기본 가정", "기준연도, 환율, 할인율, 세율", false);
   b.append(row("평가 기준연도", "모든 시점 t는 이 연도 1월 1일 기준", inputField(["baseYear"], "year", "val", { min: 2000, max: 2100 })));
   b.append(row("환율 (KRW/USD)", "평가일 환율로 교체", inputField(["fx"], "krw", "val", { min: 1 })));
   b.append(row("할인율 기준", "rNPV는 단계 위험을 PoS로 반영 — VC식 할인율과 중복 금지", selectField(["discBasis"], L["할인율 기준"])));
@@ -1249,19 +1268,14 @@ function buildInputs() {
   b.append(row("이월결손금 반영", "성공 경로에서 개발비와 출시비를 결손금으로 누적해 출시 후 이익과 상계", selectField(["nolOn"], ["예", "아니오"])));
   b.append(row("기존 이월결손금", "평가 시점 회사 보유분. '예'일 때만 반영", inputField(["nolStart"], "usd", "val", { min: 0 })));
 
-  b = section("2. 벤치마크 선택", "드롭다운 → 아래 값 자동 입력", true);
-  b.append(row("치료영역 (PoS)", "BIO/Informa 2011–2020", selectField(["ta"], L["치료영역"])));
-  b.append(row("모달리티 보정", "선택형, 소표본 주의", selectField(["modality"], L["모달리티"])));
-  b.append(row("바이오마커 환자선별", "선별 시 2상과 3상 PoS 상향", selectField(["bioSel"], L["예/아니오"])));
-  b.append(row("현재 개발 단계 (진행 중)", "진입 후 아직 통과 전. 1상 종료 후 2상 진입 전이면 2상 0%", selectField(["stage"], L["개발단계"])));
-  b.append(row("현재 단계 진행률", "0% = 막 진입(IND 승인 또는 첫 투약). PoS는 그대로", inputField(["progress"], "pct", "val", { min: 0, max: 0.95 })));
+  b = section("2. 경쟁과 독점", "진입 순서, 경쟁군, 차별화, 독점", false);
   b.append(row("시장 진입 순서", "동일 기전 또는 클래스 내", selectField(["entryOrder"], L["진입순서"])));
   b.append(row("경쟁군 총 제품 수", "자사 포함, 피크 시점", selectField(["nComp"], L["총 제품수"])));
   b.append(row("차별화 수준", "열위 0.7x, 동등 1.0x, 우위 1.3x (가정)", selectField(["diff"], L["차별화"])));
   b.append(row("LOE 경쟁 유형", `<span id="loeTypeNote"></span>`, selectField(["loeType"], L["LOE 유형"])));
   b.append(row("희귀의약품 지정", "독점 미국 7년, EU 10년, 한국 10년", selectField(["orphan"], L["예/아니오"])));
 
-  b = section("3. 개발 단계", "PoS, 기간, 비용 (단계 전체 기준)", true);
+  b = section("3. 개발 단계", "PoS, 기간, 비용 (단계 전체 기준)", false);
   const g1 = document.createElement("div"); g1.className = "mgrid";
   g1.innerHTML = `<div class="mh">단계</div><div class="mh">PoS (%)</div><div class="mh">기간 (년)</div><div class="mh">비용 ($mm)</div>`;
   E.PHASES.forEach((nm, k) => {
@@ -1291,17 +1305,9 @@ function buildInputs() {
   b.append(row("출시 전 상업화 비용 (출시 전 3년)", "단일 제품 회사 평균 ~$125mm(Health Advances). 허가신청 도달확률로 위험조정. 출시 후는 판관비율", inputField(["launchCost"], "usd", "val", { min: 0 })));
   b.append(row("물질특허 만료 연도 (연장 전)", "지역별 LOE는 5번 표 맨 아래에서 자동 계산", inputField(["patentExpiry"], "year", "val", { min: 2000, max: 2100 })));
 
-  b = section("5. 지역별 시장 → 피크매출", "적응증 선택 시 자동 입력", true);
-  const indField = selectField(["indication"], L["적응증"]);
-  b.append(row("적응증", `<span id="indNote"></span>`, indField, true));
-  indField.querySelector("select").addEventListener("change", () => {
-    if (!biomAllowed(S.indication).includes(S.biomarker)) { S.biomarker = "없음"; toast("적응증이 바뀌어 바이오마커를 '없음'으로 되돌렸습니다."); }
-    fillBiomOptions();
-  });
+  b = section("5. 지역별 시장 → 피크매출", "환자 풀, 세팅, 가격, 지역별 세부값", false);
   b.append(row("환자 풀 기준", `<span id="basisNote"></span>`, selectField(["poolBasis"], L["환자 풀 기준"])));
   b.append(row("대상 세팅", `<span id="settingNote"></span>`, selectField(["setting"], L["대상 세팅"])));
-  b.append(row("바이오마커", `<span id="biomNote"></span>`, selectField(["biomarker"], biomAllowed(S.indication))));
-  b.append(row("치료 차수", `<span id="lineNote"></span>`, selectField(["line"], L["치료 차수"])));
   b.append(row("가격 세그먼트", `<span id="segNote"></span>`, selectField(["priceSeg"], L["가격 세그먼트"])));
   const REGROWS = [
     ["pool", "기준 환자 풀", "pp", (rg) => (r) => r.reg[rg].poolB, 0],
