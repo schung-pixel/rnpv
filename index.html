@@ -917,6 +917,89 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>
+// 다적응증 합산(설계안 「다적응증 rNPV 입력 설계안」 권장안, 2026-12-13 승인). 엔진은 고치지 않고 적응증마다 엔진을 따로 돌려 더한다.
+// D1 적응증별 단계와 시작 시차(기본: 주 적응증과 같은 단계에서 동시 시작) / D2 PoS는 적응증별 단계값 독립 / D3 주 적응증과 같은 단계, 시차 0이면 현재 단계 잔여 비용 1회
+// D5 물질특허 공통: 특허 만료, 지역 LOE 직접 입력, 약가, GTN, 투여 기간, 출시 시차는 주 적응증 값 사용. 시차 L년은 기준연도를 L년 뒤로 두고 (1+할인율)^-L을 곱함(달력 연도 의존 항목 보존).
+(function (root) {
+  "use strict";
+  const MAX_ADD = 3; // 주 적응증 포함 4개
+  const RESET = ["pool", "setting", "recur", "bio", "line", "avail", "target", "treat", "peak"]; // 적응증에 따라 달라지는 지역 항목
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const has = (x) => x !== null && x !== undefined && x !== "";
+
+  // 저장값 정리: 목록에 있는 적응증만, 최대 3개
+  function clean(list, D) {
+    if (!Array.isArray(list)) return [];
+    return list.filter((a) => a && a.indication && D.epi.some((x) => x[0] === a.indication)).slice(0, MAX_ADD).map((a) => ({
+      indication: a.indication, line: a.line || "해당 없음", biomarker: a.biomarker || "없음", stage: a.stage || null,
+      progress: has(a.progress) ? +a.progress : null, lag: has(a.lag) ? Math.max(0, +a.lag) : 0, shareOv: has(a.shareOv) ? +a.shareOv : null,
+      classShare: has(a.classShare) ? +a.classShare : null, targetUS: has(a.targetUS) ? +a.targetUS : null }));
+  }
+
+  // 적응증 하나의 시나리오
+  function scen(S, D, a, E) {
+    const Z = clone(S); delete Z.addInd; delete Z.custom;
+    const ep = D.epi.find((x) => x[0] === a.indication);
+    Z.indication = a.indication;
+    // 치료영역: 주 적응증이 같은 질환군이면 주 적응증 선택(예: 항암-면역항암)을 유지, 아니면 질환 기본값
+    if (!ep || ep[1] !== ((D.epi.find((x) => x[0] === S.indication) || [])[1])) Z.ta = ep ? ep[19] : Z.ta;
+    Z.line = a.line;
+    const bmOk = D.biom.some((b) => b[0] === a.biomarker && (b[0] === "없음" || b[1] === a.indication));
+    Z.biomarker = bmOk ? a.biomarker : "없음";
+    Z.poolBasis = "자동(적응증 기본)"; Z.setting = "표 정의 세팅"; Z.priceSeg = "자동(적응증 기본)";
+    for (const rg of E.REGIONS) for (const k of RESET) Z.reg[rg][k] = null;
+    if (has(a.targetUS)) Z.reg.US.target = a.targetUS;
+    Z.stage = a.stage || S.stage;
+    const same = Z.stage === S.stage;
+    Z.progress = has(a.progress) ? a.progress : same ? S.progress : 0;
+    Z.posOv = [null, null, null, null, null]; Z.durOv = [null, null, null, null, null]; Z.costOv = [null, null, null, null, null];
+    Z.shareOv = a.shareOv; Z.classShare = has(a.classShare) ? a.classShare : S.classShare;
+    const lag = a.lag || 0, k = E.PHASES.indexOf(Z.stage);
+    const shared = same && lag === 0 && k >= 0;
+    if (shared) Z.costOv[k] = 0; // 같은 시험(바스켓, 확장 코호트)에서 함께 보는 현재 단계: 비용은 주 적응증에 한 번만
+    Z.baseYear = S.baseYear + lag;
+    return { Z, lag, shared, k };
+  }
+
+  // S: 주 적응증 시나리오(S.addInd 포함), R0: 주 적응증 결과. compute: 원래 엔진 함수
+  function run(S, D, R0, E, compute) {
+    const list = clean(S.addInd, D);
+    if (!list.length) return null;
+    const items = list.map((a, i) => {
+      const { Z, lag, shared, k } = scen(S, D, a, E);
+      let R;
+      try { R = compute(Z, D, {}); } catch (e) { return { i: i + 2, a, err: e.message }; }
+      const df = Math.pow(1 + R.disc, -lag);
+      return { i: i + 2, a, Z, R, lag, shared, sharedStage: shared ? E.PHASES[k] : null, df, rnpv: R.rnpv * df, unrisked: R.unrisked * df,
+        peak: R.peakTotal, LOA: R.LOA, apprYear: R.apprYear, startYear: Z.baseYear };
+    });
+    const ok = items.filter((x) => !x.err);
+    const total = R0.rnpv + ok.reduce((s, x) => s + x.rnpv, 0);
+    return { items, main: R0.rnpv, total, krw: total * S.fx / 100, unrisked: R0.unrisked + ok.reduce((s, x) => s + x.unrisked, 0),
+      peak: R0.peakTotal + ok.reduce((s, x) => s + x.peak, 0), n: 1 + ok.length,
+      note: "적응증별 엔진 결과의 합. 결손금(이월결손금)은 적응증마다 따로 계산되어 합산 시 공제가 덜 잡힐 수 있음(보수적)" };
+  }
+
+  // 브라우저: RNPV.compute를 감싸 S.addInd가 있으면 결과에 multi를 붙임(o.noMulti면 생략)
+  function wrap(R0) {
+    if (!R0 || R0.__multi) return;
+    const c0 = R0.compute;
+    R0.compute = function (X, D2, o) {
+      const r = c0.call(this, X, D2, o);
+      if (X && Array.isArray(X.addInd) && X.addInd.length && !(o && o.noMulti) && r) {
+        try { r.multi = run(X, D2, r, R0, (Z, DD, oo) => c0.call(R0, Z, DD, oo)); } catch (e) { r.multi = null; r.multiErr = e.message; }
+      }
+      return r;
+    };
+    R0.__multi = true;
+  }
+
+  const api = { run, clean, scen, wrap, MAX_ADD };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else { root.RNPV_MULTI = api; wrap(root.RNPV); }
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script>
 // 최소 XLSX 작성기: 외부 라이브러리 없이 수식, 캐시값, 서식, 열 너비, 틀 고정, 병합을 지원
 (function (root) {
   "use strict";
@@ -1099,7 +1182,10 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     const bk = new Book();
     const sh = {};
     for (const n of meta.preSheets || []) sh[n] = bk.sheet(n);
-    for (const n of ["요약", "입력", "가정", "개발단계", "피크매출", "연도별모델", "rNPV", "민감도", "기술이전", "계산방법", "출처", "검증"]) sh[n] = bk.sheet((meta.rename && meta.rename[n]) || n);
+    // 다적응증(rNPV 앱 단계형 입력, 설계안 D4): 추가 적응증마다 수식 시트 1장 + 합산 시트. 기술이전 추정 통합문서는 자체 '추가 적응증' 시트를 씀
+    const MI = !meta.preSheets && R.multi ? R.multi.items.filter((x) => !x.err) : [];
+    const MSN = MI.map((x) => "적응증 " + x.i);
+    for (const n of ["요약", "입력", "가정", "개발단계", "피크매출", "연도별모델", "rNPV"].concat(MI.length ? ["적응증 합산"].concat(MSN) : [], ["민감도", "기술이전", "계산방법", "출처", "검증"])) sh[n] = bk.sheet((meta.rename && meta.rename[n]) || n);
     const st = {
       title: { font: "title" }, sub: { font: "sub" }, note: { font: "note", wrap: false }, noteW: { font: "note", wrap: true },
       head: { font: "head", fill: "head", align: "center", valign: "center", wrap: true }, headL: { font: "head", fill: "head", valign: "center", wrap: true },
@@ -1689,14 +1775,67 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     for (let i = 0; i < 3; i++) lfill(LT.sm0 + i, "판매 마일스톤 " + (i + 1) + " 지급", i === 0 ? "연매출이 처음 기준을 넘는 해에 한 번만 지급" : "", (t, c, p) => [`IF(AND(${c}${LT.rev}>=$B$${16 + i},${c}${LT.rev}>0${t === 0 ? "" : `,SUM($${YC(0)}${LT.sm0 + i}:${p}${LT.sm0 + i})=0`}),$C$${16 + i},0)`, (lic.sm[i].firstYear === Y[t].year) ? S.lic.sms[i][1] : 0], "usd");
     T.width("A", 26); T.width("B", 14); for (let c = 2; c < 2 + NY; c++) T.width(c, 11); T.width("I", 28);
 
+    // =========================================================== 적응증별 시트와 합산(다적응증)
+    const mR = {}; // 시트 이름 → rNPV 셀 주소
+    MI.forEach((x, j) => {
+      const G = sh[MSN[j]], Z = x.Z, Rx = x.R, a = x.a;
+      G.set("A1", `${MSN[j]}: ${a.indication}`, st.title);
+      G.set("A2", "같은 물질로 병행 개발하는 적응증을 엔진으로 따로 계산한 값입니다. 아래 표(17~24행)의 18~21행은 앱 계산값이고, 할인과 합계는 셀 수식입니다. 할인율은 가정 시트, 기준연도는 입력 시트와 연결됩니다. 적응증별 단계 PoS를 독립으로 쓰며(주 적응증 승인확률을 곱하지 않음), 약가, 투여 기간, 경쟁, 비용률, 특허 만료는 주 적응증과 같습니다.", st.noteW);
+      G.set("A4", "입력과 주요 결과", st.sub);
+      const gi = (rr, label, v, fmt, note) => { G.set("A" + rr, label); G.set("C" + rr, v, fmt ? bm(fmt) : {}); G.set("D" + rr, note || "", st.note); };
+      gi(5, "적응증", a.indication); gi(6, "치료 차수", Z.line); gi(7, "바이오마커", Z.biomarker);
+      gi(8, "개발 단계, 진행률", `${Z.stage}, ${Math.round(Z.progress * 100)}%`, null, x.shared ? `주 적응증과 같은 시험: ${x.sharedStage} 남은 비용은 주 적응증에만 셈` : "따로 진행하는 시험: 모든 단계 비용 포함");
+      G.set("A9", "시작 시차(년)"); G.set("C9", x.lag, inp("yr")); G.set("D9", "주 기준연도로부터. 바꾸면 할인만 다시 계산되고 현금흐름 연도 배치는 앱 값 그대로", st.note);
+      gi(10, "미국 대상 환자 수(명)", Rx.reg.US.target, "int"); gi(11, "피크매출 합계($mm)", Rx.peakTotal, "usd", `미국 ${Math.round(Rx.reg.US.peak)}, EU ${Math.round(Rx.reg.EU.peak)}, 한국 ${Math.round(Rx.reg.KR.peak)}`);
+      gi(12, "누적 승인확률(LOA)", Rx.LOA, "pct2", "적응증 자체 단계 PoS 곱"); gi(13, "미국 승인 연도", Rx.apprYear, "y1", "");
+      G.set("A14", "rNPV($mm)", st.bold);
+      G.set("A16", "항목", st.headL); G.set("B16", "설명", st.headL);
+      for (let t = 0; t < NY; t++) G.set(YC(t) + "16", t, st.head);
+      const rows = [[17, "연도", "주 기준연도 + 시차 + t"], [18, "매출 합계", "미국 + EU + 한국, 성공 가정(앱 값)"], [19, "위험조정 상업 현금흐름", "세후, 출시 이후 LOA 반영(앱 값)"],
+        [20, "위험조정 개발비", "단계별 도달 확률 반영(앱 값)"], [21, "위험조정 출시 준비비", "앱 값"], [22, "위험조정 현금흐름", "= 19 + 20 + 21"], [23, "할인계수", "(1 + 할인율)^-(t + 0.5 + 시차)"], [24, "현재가치", "= 22 × 23"]];
+      for (const [rr, lb, ds] of rows) { G.set("A" + rr, lb); G.set("B" + rr, ds, st.note); }
+      Rx.years.slice(0, NY).forEach((y, t) => {
+        const c = YC(t), dv = y.devRisk.reduce((p, q) => p + q, 0), d = Math.pow(1 + Rx.disc, -(t + 0.5 + x.lag));
+        G.set(c + "17", F(`${IN("baseYear")}+$C$9+${t}`, S.baseYear + x.lag + t), fx("year"));
+        G.set(c + "18", y.sUS + y.sEU + y.sKR, bm("usd")); G.set(c + "19", y.ccfRisk, bm("usd")); G.set(c + "20", dv, bm("usd")); G.set(c + "21", y.launchRisk, bm("usd"));
+        G.set(c + "22", F(`SUM(${c}19:${c}21)`, y.ccfRisk + dv + y.launchRisk), fx("usd"));
+        G.set(c + "23", F(`(1+${AF("disc")})^(-(${t}+0.5+$C$9))`, d), fx("f4"));
+        G.set(c + "24", F(`${c}22*${c}23`, (y.ccfRisk + dv + y.launchRisk) * d), fx("usd"));
+      });
+      G.set("C14", F(`SUM(${YC(0)}24:${YL}24)`, x.rnpv), Object.assign(fx("usd"), { font: "bold" })); G.set("D14", "현재가치 합계", st.note);
+      G.width("A", 22); G.width("B", 30); G.freeze = "C17";
+      mR[MSN[j]] = G.abs("C14");
+    });
+    let mTot = null;
+    if (MI.length) {
+      const H = sh["적응증 합산"];
+      H.set("A1", `적응증 합산: 같은 물질 ${MI.length + 1}개 적응증 rNPV`, st.title);
+      H.set("A2", "합산 rNPV = 적응증별 rNPV의 합. 기대값 기준이라 적응증 간 실패 상관은 합에 영향을 주지 않습니다. 결손금은 적응증마다 따로 계산되어 공제가 덜 잡힐 수 있습니다(보수적). 다적응증 rNPV 입력 설계안(2026-12-13) 기준.", st.noteW);
+      ["적응증", "", "rNPV($mm)", "누적 승인확률", "미국 승인 연도", "피크매출 합계($mm)", "시작 시차(년)", "근거 시트"].forEach((h, i) => H.set(col(i) + "4", h, st.headL));
+      H.set("A5", "주: " + S.indication); H.set("C5", F(VA("N5"), R.rnpv), fx("usd")); H.set("D5", F(PA("LOA"), R.LOA), fx("pct2")); H.set("E5", F(PA("apprYear"), R.apprYear), fx("y1")); H.set("F5", F(K.abs("C" + kR.total), R.peakTotal), fx("usd")); H.set("G5", 0, bm("yr")); H.set("H5", "rNPV 시트");
+      MI.forEach((x, j) => { const rr = 6 + j, q = (c) => `'${MSN[j]}'!$${c.replace(/(\d+)/, "$$$1")}`;
+        H.set("A" + rr, x.a.indication); H.set("C" + rr, F(mR[MSN[j]], x.rnpv), fx("usd")); H.set("D" + rr, F(q("C12"), x.R.LOA), fx("pct2")); H.set("E" + rr, F(q("C13"), x.R.apprYear), fx("y1"));
+        H.set("F" + rr, F(q("C11"), x.R.peakTotal), fx("usd")); H.set("G" + rr, F(q("C9"), x.lag), fx("yr")); H.set("H" + rr, MSN[j]); });
+      const tr = 6 + MI.length;
+      H.set("A" + tr, "합계", st.bold); H.set("C" + tr, F(`SUM(C5:C${tr - 1})`, R.multi.total), Object.assign(fx("usd"), { font: "bold" })); H.set("F" + tr, F(`SUM(F5:F${tr - 1})`, R.multi.peak), fx("usd"));
+      H.set("A" + (tr + 1), "합계(억 원)"); H.set("C" + (tr + 1), F(`C${tr}*${IN("fx")}/100`, R.multi.total * S.fx / 100), fx("krw"));
+      H.width("A", 30); H.width("B", 2); for (let c = 2; c < 8; c++) H.width(c, 15);
+      mTot = H.abs("C" + tr);
+    }
+
     // =========================================================== 요약
     const Q = sh["요약"];
     const LOB = !!meta.preSheets; // 기술이전 추정 통합문서: 이 요약은 체결 시점, 세전 자산 가치
     Q.set("A1", LOB ? "자산 요약: 기술이전 체결 시점 기준 세전 rNPV" : "신약 가치평가 (rNPV) 결과 요약", st.title);
     Q.set("A2", `${S.name || ""}  |  내보낸 날짜 ${meta.dateStr || ""}  |  앱 판 ${meta.appVer || ""}`, st.note);
     const band = (rr, label, f, v, fmt) => { Q.set("A" + rr, label, { font: "bandk", fill: "band" }); Q.set("B" + rr, "", { fill: "band" }); Q.set("C" + rr, F(f, v), { font: "bandv", fill: "band", fmt }); Q.set("D" + rr, "", { fill: "band" }); };
+    if (mTot) { // 다적응증: 머리 수치는 합산값, 주 적응증 값은 적응증 합산 시트
+      band(4, `rNPV 합산(USD 백만, 적응증 ${MI.length + 1}개)`, mTot, R.multi.total, "usd");
+      band(5, "rNPV 합산(억 원)", `${mTot}*${IN("fx")}/100`, R.multi.total * S.fx / 100, "krw");
+    } else {
     band(4, LOB ? "체결 시점 세전 rNPV(USD 백만)" : "rNPV(USD 백만)", VA("N5"), R.rnpv, "usd");
     band(5, LOB ? "체결 시점 세전 rNPV(억 원)" : "rNPV(억 원)", VA("KRW"), R.rnpvKRW, "krw");
+    }
     const qRow = (rr, label, f, v, fmt, note) => { Q.set("A" + rr, label); Q.set("C" + rr, F(f, v), fx(fmt)); Q.set("D" + rr, note || "", st.note); };
     Q.set("A7", "자산 개요", st.sub);
     const qText = (rr, label, val) => { Q.set("A" + rr, label); Q.set("C" + rr, val); };
@@ -1798,6 +1937,8 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     r = 5;
     const wRow = (label, f, v, fmt) => { W.set("A" + r, label); W.set("B" + r, F(f, v), fx(fmt)); W.set("C" + r, v, bm(fmt)); W.set("D" + r, F(`ABS(B${r}-C${r})`, 0), fx("usd3")); W.set("E" + r, F(`IF(D${r}<=0.001,"일치","불일치")`, "일치"), { align: "center" }); r++; };
     wRow("rNPV($mm)", VA("N5"), R.rnpv, "usd");
+    MI.forEach((x, j) => wRow(`${MSN[j]} rNPV($mm)`, mR[MSN[j]], x.rnpv, "usd"));
+    if (mTot) wRow("rNPV 합산($mm)", mTot, R.multi.total, "usd");
     wRow("rNPV 분해식($mm)", VA("N9"), R.N9, "usd");
     wRow("Unrisked NPV($mm)", VA("N6"), R.unrisked, "usd");
     wRow("상업화 가치 PV($mm)", VA("N7"), R.N7, "usd");
@@ -1890,6 +2031,7 @@ function mergeDefaults(x) {
   m.comparator = x && typeof x.comparator === "string" ? x.comparator : "";
   m.regRisk = x && typeof x.regRisk === "string" ? x.regRisk : "";
   m.p3 = x && x.p3 && typeof x.p3 === "object" && x.p3.design ? clone(x.p3) : null;
+  m.addInd = x && Array.isArray(x.addInd) ? clone(x.addInd).filter((a) => a && typeof a === "object").slice(0, 3) : []; // 다적응증(추가 적응증 최대 3개)
   customSync(m);
   return m;
 }
@@ -2446,8 +2588,8 @@ function renderContext() {
 
 function kpi(k, v, sub) { return `<div class="kc"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub || "&nbsp;"}</div></div>`; }
 function renderStrip() {
-  const neg = R.rnpv < 0;
-  $("#kpis").innerHTML = `<div class="big"><div class="k">rNPV (위험조정)</div><div class="v${neg ? " neg" : ""}">$${fmt.usd(R.rnpv)}mm</div><div class="s">${fmt.krw(R.rnpvKRW)}억원, 할인율 ${fmt.pct(R.disc)}</div>${Math.abs(R.disc - R.discAlt) > 1e-9 ? `<div class="s ta" title="ASPE 신약개발 기회비용 11%(실질 수익률) 기준으로 다시 할인한 값">할인율 11% 기준 $${fmt.usd(R.rnpvAlt)}mm</div>` : ""}<div class="s ta" title="모달리티와 바이오마커 PoS 보정을 빼고 치료영역 PoS만 쓴 값">PoS 보정 제외 시 $${fmt.usd(R.rnpvTA)}mm</div></div>` + [
+  const MU = R.multi, neg = (MU ? MU.total : R.rnpv) < 0;
+  $("#kpis").innerHTML = (MU ? `<div class="big"><div class="k">rNPV 합산 (적응증 ${MU.n}개)</div><div class="v${neg ? " neg" : ""}">$${fmt.usd(MU.total)}mm</div><div class="s">${fmt.krw(MU.krw)}억원, 할인율 ${fmt.pct(R.disc)}</div><div class="s ta">주 적응증 $${fmt.usd(R.rnpv)}mm, 아래 지표와 표는 주 적응증 기준</div>` : `<div class="big"><div class="k">rNPV (위험조정)</div><div class="v${neg ? " neg" : ""}">$${fmt.usd(R.rnpv)}mm</div><div class="s">${fmt.krw(R.rnpvKRW)}억원, 할인율 ${fmt.pct(R.disc)}</div>`) + `${Math.abs(R.disc - R.discAlt) > 1e-9 ? `<div class="s ta" title="ASPE 신약개발 기회비용 11%(실질 수익률) 기준으로 다시 할인한 값">할인율 11% 기준 $${fmt.usd(R.rnpvAlt)}mm</div>` : ""}<div class="s ta" title="모달리티와 바이오마커 PoS 보정을 빼고 치료영역 PoS만 쓴 값">PoS 보정 제외 시 $${fmt.usd(R.rnpvTA)}mm</div></div>` + [
     kpi("Unrisked NPV", `$${fmt.usd(R.unrisked)}mm`, "성공 가정"),
     kpi("누적 승인확률", fmt.pct(R.LOA), `${R.phases[E.PHASES.indexOf(S.stage)].name} → 승인`),
     kpi("미국 승인", fmt.yr(R.apprYear), `LOE ${fmt.yr(R.reg.US.loe)}`),
@@ -2455,7 +2597,7 @@ function renderStrip() {
     kpi("기술이전 rNPV", `$${fmt.usd(R.lic.value)}mm`, R.lic.ratio === null ? "자산 rNPV≤0, 비율 계산 안 함" : (R.rnpv < S.lic.upfront ? `참고값: 자산 rNPV가 선급금보다 작음 (${fmt.pct(R.lic.ratio, 0)})` : `자산 대비 ${fmt.pct(R.lic.ratio, 0)}`)),
     kpi("LOE 이후 비중", R.loeShare === null ? "n/m" : fmt.pct(R.loeShare), `판매 ${fmt.yr(R.sellYears)}년`),
   ].join("");
-  const rc = $("#rchip"); rc.textContent = `rNPV $${fmt.usd(R.rnpv)}mm`; rc.classList.toggle("neg", neg);
+  const rc = $("#rchip"); rc.textContent = MU ? `rNPV 합산 $${fmt.usd(MU.total)}mm` : `rNPV $${fmt.usd(R.rnpv)}mm`; rc.classList.toggle("neg", neg);
   if (!isMobile() && $("#tabs").children.length > 1) fitTopbar();
   const w = R.warnings.filter((x) => x.startsWith("⚠")).length, i = R.warnings.length - w;
   const ovs = E.countOverrides(S);
@@ -2550,7 +2692,8 @@ function renderSummary(body) {
     .map(([nm, f]) => `<tr><td>${nm}</td>${E.REGIONS.map((k) => `<td>${f(rg(k), k)}</td>`).join("")}</tr>`).join("");
   const yrs = R.years.filter((y) => y.rev > 0.0005);
   const revTbl = `<div class="tbl-wrap"><table class="grid"><thead><tr><th>연도</th><th>미국</th><th>EU4+UK</th><th>한국</th><th>합계</th></tr></thead><tbody>${yrs.map((y) => `<tr><td>${y.year}</td><td>${fmt.usd(y.sUS)}</td><td>${fmt.usd(y.sEU)}</td><td>${fmt.usd(y.sKR)}</td><td>${fmt.usd(y.rev)}</td></tr>`).join("")}</tbody></table></div>`;
-  body.innerHTML = `
+  R.__ind = S.indication;
+  body.innerHTML = (R.multi ? `<div class="card"><h3>적응증별 rNPV<small>같은 물질의 병행 적응증, 수정은 단계형 입력 3단계에서. 이 탭의 나머지 표는 주 적응증 기준</small></h3>${wzMultiHtml(R)}</div>` : "") + `
   <details class="card cardd" data-k="ov" ${DSTATE.ov ? "open" : ""}><summary>개발 단계 개관<small>칸을 누르면 해당 입력으로 이동, $mm</small></summary>
     <div class="tbl-wrap ovt-wrap"><table class="grid ovt"><thead>${ovHead}</thead><tbody>${ovBody}</tbody></table></div>
     <div class="ov-cards">${ovCards}</div></details>
@@ -2989,7 +3132,7 @@ let WZ = null; // { step, W, fresh, grp, modG }
 function wzBlank() {
   const W = E.defaults(D);
   Object.assign(W, { name: "", indication: null, ta: D.lists["치료영역"][0], modality: "미적용", bioSel: "아니오", biomarker: "없음", stage: null, progress: 0,
-    line: "1차", entryOrder: 2, nComp: 3, diff: "동등", classShare: null, patentExpiry: null, orphan: "아니오", comparator: "", regRisk: "", p3: null, custom: null });
+    line: "1차", entryOrder: 2, nComp: 3, diff: "동등", classShare: null, patentExpiry: null, orphan: "아니오", comparator: "", regRisk: "", p3: null, custom: null, addInd: [] });
   for (const g of E.REGIONS) W.reg[g].dur = null;
   if (WZ_LO) W.lo = clone(LO_DEF);
   return W;
@@ -3015,6 +3158,7 @@ function wzBlock(step, W) {
   if (step === 3 && isCustomInd(W.indication) && !has(W.custom.treat)) return "약물 치료를 받는 환자 비율을 골라 주세요.";
   if (step === 3 && WZ && WZ.fresh && !WZ.poolAsked && !isCustomInd(W.indication)) return "환자 수 기준(연간 신규 또는 유병)을 골라 주세요.";
   if (step === 3 && wzPrevNonOnc(W) && !has(W.reg.US.setting)) return "유병 환자 중 치료 대상이 되는 비율(적격성)을 넣어 주세요.";
+  if (step === 3 && (W.addInd || []).some((a) => !a.indication)) return "추가 적응증의 질환을 고르거나 그 줄을 지워 주세요.";
   if (step === 4 && wzPrev(W) && !has(W.classShare)) return "유병 환자 기준 질환은 계열 점유율을 넣어야 매출이 과대 계산되지 않습니다.";
   if (step === 5 && wzNeedPrice(W) && !has(W.reg.US.price)) return "비항암 질환은 미국 연간 약가를 넣어야 매출이 계산됩니다.";
   if (step === 5 && !has(W.reg.US.dur)) return "환자 한 명의 연간 투여 기간을 골라 주세요.";
@@ -3095,6 +3239,41 @@ function wzQ(body, title, help, ctrl, foot) {
   if (ctrl) q.append(ctrl);
   if (foot) { const f = document.createElement("p"); f.className = "wz-def"; f.textContent = foot; q.append(f); }
   body.append(q); return q;
+}
+// 다적응증(설계안 권장안): 같은 물질로 함께 개발하는 다른 적응증. 적응증마다 엔진을 따로 돌려 합산(lib/multi.js)
+function wzAddInd(body, W) {
+  if (!Array.isArray(W.addInd)) W.addInd = [];
+  const L = W.addInd, MAXA = (window.RNPV_MULTI && RNPV_MULTI.MAX_ADD) || 3;
+  wzQ(body, "같은 약으로 다른 적응증도 개발하나요?", "예를 들어 바스켓 시험이나 확장 코호트로 여러 암종을 함께 보는 경우입니다. 적응증마다 따로 계산해 rNPV를 더합니다. 성공 확률은 적응증마다 같은 단계 기준값을 독립으로 쓰고, 지금 단계를 같은 시험에서 함께 보면 그 단계 비용은 한 번만 셉니다.",
+    wzChips([{ v: "아니오" }, { v: "예", sub: "최대 " + MAXA + "개 추가" }], L.length ? "예" : "아니오", (v) => { if (v === "예" && !L.length) L.push({ indication: null, line: "2차", biomarker: "없음", stage: null, lag: 0 }); if (v === "아니오") L.length = 0; }));
+  if (!L.length) return;
+  const used = [W.indication].concat(L.map((a) => a.indication));
+  L.forEach((a, i) => {
+    const box = document.createElement("div"); box.className = "wz-grid wz-add";
+    const opts = D.epi.filter((x) => x[1] !== WZ_CG && (x[0] === a.indication || !used.includes(x[0]))).map((x) => x[0]);
+    const lb = (t) => { const l = document.createElement("label"); l.textContent = t; return l; };
+    box.append(lb("질환"), wzSelect(opts, a.indication, (v) => { a.indication = v || null; if (!biomAllowed(a.indication).includes(a.biomarker)) a.biomarker = "없음";
+      const e2 = D.epi.find((x) => x[0] === a.indication); if (e2 && e2[1] === "신경퇴행") a.line = "해당 없음"; else if (a.line === "해당 없음") a.line = "2차"; }, "질환을 고르세요"));
+    box.append(lb("치료 차수"), wzChips(D.lists["치료 차수"].map((v) => ({ v })), a.line, (v) => { a.line = v; }));
+    const bl = a.indication ? biomAllowed(a.indication) : ["없음"];
+    if (bl.length > 1) box.append(lb("바이오마커"), wzChips(bl.map((v) => ({ v, label: v === "없음" ? "없음(전체 환자)" : v })), a.biomarker, (v) => { a.biomarker = v; }, "wrap"));
+    box.append(lb("개발 단계"), wzChips([{ v: null, label: "주 적응증과 같음" }].concat(E.PHASES.map((v) => ({ v }))), a.stage || null, (v) => { a.stage = v; }, "wrap"));
+    box.append(lb("시작 시차"), wzNum(a.lag || 0, { unit: "년 뒤 시작(0이면 지금)", min: 0, max: 15, aria: "추가 적응증 " + (i + 1) + " 시작 시차" }, (v) => { a.lag = v || 0; }));
+    const del = document.createElement("button"); del.type = "button"; del.className = "btn"; del.textContent = "이 적응증 빼기"; del.onclick = () => { L.splice(i, 1); wzRender(); };
+    box.append(lb(""), del);
+    const same = !a.stage || a.stage === W.stage;
+    wzQ(body, "추가 적응증 " + (i + 1), "", box, same && !(a.lag > 0) ? "주 적응증과 같은 단계에서 동시에 시작: 지금 단계의 남은 비용은 주 적응증에만 셉니다." : "따로 진행하는 시험으로 보고 모든 단계 비용을 셉니다.");
+  });
+  if (L.length < MAXA) { const add = document.createElement("button"); add.type = "button"; add.className = "btn"; add.textContent = "적응증 하나 더 추가";
+    add.onclick = () => { L.push({ indication: null, line: "2차", biomarker: "없음", stage: null, lag: 0 }); wzRender(); }; wzQ(body, "", "", add); }
+}
+function wzMultiHtml(r) {
+  const m = r && r.multi; if (!m) return "";
+  const row = (nm, x) => `<tr><td>${esc(nm)}</td><td>${fmt.usd(x.rnpv)}</td><td>${x.LOA == null ? "–" : fmt.pct(x.LOA)}</td><td>${x.apprYear == null ? "–" : fmt.yr(x.apprYear)}</td><td>${fmt.usd(x.peak)}</td></tr>`;
+  return `<div class="tbl-wrap"><table class="grid"><thead><tr><th>적응증</th><th>rNPV ($mm)</th><th>누적 승인확률</th><th>미국 승인</th><th>피크매출 ($mm)</th></tr></thead><tbody>`
+    + row("주: " + (r.__ind || ""), { rnpv: r.rnpv, LOA: r.LOA, apprYear: r.apprYear, peak: r.peakTotal })
+    + m.items.map((x) => x.err ? `<tr><td>${esc(x.a.indication)}</td><td colspan="4">계산 오류: ${esc(x.err)}</td></tr>` : row(x.a.indication + (x.lag ? ` (${x.lag}년 뒤)` : ""), x)).join("")
+    + `<tr><td><b>합계</b></td><td><b>${fmt.usd(m.total)}</b></td><td></td><td></td><td>${fmt.usd(m.peak)}</td></tr></tbody></table></div><p class="wz-def">${esc(m.note)}</p>`;
 }
 function wzRender() {
   if (!WZ) return;
@@ -3213,6 +3392,7 @@ function wzRender() {
       wzQ(body, "대상 환자 중 실제로 약물 치료를 받는 비율은?", "진단받고도 치료를 받지 않는 환자를 빼는 비율입니다. 목록 질환은 문헌값(항암 70%대, 신경퇴행 80% 안팎)을 씁니다.",
         wzChips([0.5, 0.7, 0.8, 1].map((v) => ({ v, label: Math.round(v * 100) + "%" })), c.treat, (v) => { c.treat = v; }), has(c.treat) ? "" : "필수 항목입니다.");
     }
+    wzAddInd(body, W);
   } else if (st === 4) {
     // 넓은 것부터: 계열 비중 → 계열 안 경쟁 수 → 진입 순서 → 차별화
     const prev = wzPrev(W), cs = document.createElement("div");
@@ -3273,7 +3453,8 @@ function wzRender() {
       if (!L) { body.innerHTML = `<p>${esc(r.loErr || "계산할 수 없습니다.")}</p>`; }
       else {
         const t = L.market.terms, v = L.value, pc = (x) => (x == null || !isFinite(x) ? "–" : fmt.pct(x, 0));
-        body.innerHTML = `<div class="wz-res"><div class="k">라이선서 배분율 (세전, 시장 사례 조건)</div><div class="v">${pc(L.theta)}</div><div class="s">${esc(L.verdict.text)}. 체결 ${esc(L.timing.label)}, 도달 확률 ${fmt.pct(L.timing.P)}, 오늘 기준 기대가치 $${fmt.usd(L.DV0)}mm</div></div>
+        const AD = L.add, JD = L.judge && L.judge.text ? L.judge.text : L.verdict.text;
+        body.innerHTML = `<div class="wz-res"><div class="k">라이선서 배분율 (세전, 시장 사례 조건${AD ? ", 추가 적응증 포함" : ""})</div><div class="v">${pc(AD ? AD.theta : L.theta)}</div><div class="s">${AD ? `주 적응증만 ${pc(L.theta)}. ` : ""}${esc(JD)}. 체결 ${esc(L.timing.label)}, 도달 확률 ${fmt.pct(L.timing.P)}, 오늘 기준 기대가치 $${fmt.usd(L.DV0)}mm</div></div>
           <div class="tbl-wrap"><table class="grid"><thead><tr><th></th><th>시장 사례 기준</th><th>가치 기준</th></tr></thead><tbody>
           <tr><td>선급금 ($mm)</td><td>${fmt.usd(t.up)}</td><td>${v ? fmt.usd(v.terms.up) : "–"}</td></tr>
           <tr><td>총액 ($mm)</td><td>${fmt.usd(t.tot)}</td><td>${v ? fmt.usd(v.terms.tot) : "–"}</td></tr>
@@ -3289,7 +3470,9 @@ function wzRender() {
     } else if (!r) { body.innerHTML = `<p>${esc(wzBlock(0, W) || wzBlock(2, W) || "계산할 수 없습니다.")}</p>`; }
     else {
       const warns = r.warnings.filter((w) => w.startsWith("⚠"));
-      body.innerHTML = `<div class="wz-res"><div class="k">rNPV (위험조정)</div><div class="v">$${fmt.usd(r.rnpv)}mm</div><div class="s">${fmt.krw(r.rnpvKRW)}억 원, 할인율 ${fmt.pct(r.disc)}, 누적 승인확률 ${fmt.pct(r.LOA)}, 미국 승인 ${fmt.yr(r.apprYear)}</div></div>
+      r.__ind = W.indication;
+      body.innerHTML = (r.multi ? `<div class="wz-res"><div class="k">rNPV 합산 (적응증 ${r.multi.n}개)</div><div class="v">$${fmt.usd(r.multi.total)}mm</div><div class="s">${fmt.krw(r.multi.krw)}억 원, 할인율 ${fmt.pct(r.disc)}. 아래 표는 주 적응증만의 값</div></div>${wzMultiHtml(r)}<h3 class="wz-sub">주 적응증</h3>` : "")
+        + `<div class="wz-res${r.multi ? " sub" : ""}"><div class="k">rNPV (위험조정)${r.multi ? ", 주 적응증" : ""}</div><div class="v">$${fmt.usd(r.rnpv)}mm</div><div class="s">${fmt.krw(r.rnpvKRW)}억 원, 할인율 ${fmt.pct(r.disc)}, 누적 승인확률 ${fmt.pct(r.LOA)}, 미국 승인 ${fmt.yr(r.apprYear)}</div></div>
         <div class="tbl-wrap"><table class="grid"><thead><tr><th></th><th>미국</th><th>EU4+UK</th><th>한국</th></tr></thead><tbody>
         <tr><td>대상 환자 수</td>${E.REGIONS.map((g) => `<td>${fmt.int(r.reg[g].target)}</td>`).join("")}</tr>
         <tr><td>피크매출 ($mm)</td>${E.REGIONS.map((g) => `<td>${fmt.usd(r.reg[g].peak)}</td>`).join("")}</tr>
@@ -3306,7 +3489,7 @@ function wzRender() {
 function wzNav(r) {
   if (!WZ) return; const W = WZ.W, st = WZ.step, n = WZ_STEPS.length; if (r === undefined) r = wzCalc(W);
   const live = $("#wzLive"); if (!live) return;
-  live.innerHTML = r ? `<span>rNPV <b>$${fmt.usd(r.rnpv)}mm</b></span><span>피크매출 <b>$${fmt.usd(r.peakTotal)}mm</b></span>` + (WZ_LO && r.lo && st >= 8 ? `<span>배분율 <b>${r.lo.theta == null ? "–" : fmt.pct(r.lo.theta, 0)}</b></span>` : "") : `<span class="muted">적응증과 개발 단계를 고르면 계산됩니다</span>`;
+  live.innerHTML = r ? (r.multi ? `<span>rNPV 합산 <b>$${fmt.usd(r.multi.total)}mm</b></span>` : "") + `<span>${r.multi ? "주 적응증" : "rNPV"} <b>$${fmt.usd(r.rnpv)}mm</b></span><span>피크매출 <b>$${fmt.usd(r.peakTotal)}mm</b></span>` + (WZ_LO && r.lo && st >= 8 ? `<span>배분율 <b>${r.lo.theta == null ? "–" : fmt.pct(r.lo.theta, 0)}</b></span>` : "") : `<span class="muted">적응증과 개발 단계를 고르면 계산됩니다</span>`;
   const why = wzBlock(st, W), nx = $("#wzNext");
   nx.textContent = st === n - 1 ? "마침" : "다음"; nx.disabled = !!why; $("#wzPrev").disabled = st === 0;
   $("#wzWhy").textContent = why;
