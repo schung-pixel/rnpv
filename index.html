@@ -437,6 +437,9 @@ body::before { display: none; }
 #hero #projName:hover { border-color: rgba(255,255,255,.25); }
 #hero #projName:focus { background: rgba(255,255,255,.08); border-color: var(--band-sub); box-shadow: none; }
 #hero .btn.primary { background: #FFFFFF; color: var(--band); border-color: #FFFFFF; }
+#hero .btn:not(.primary) { background: transparent; color: var(--band-ink); border-color: var(--band-sub); box-shadow: none; }
+#hero .btn:not(.primary):hover { background: rgba(255,255,255,.08); border-color: #FFFFFF; }
+@media (max-width: 720px) { #hero .namerow .btn { padding: 6px 11px; font-size: 13px; } }
 #hero .chip { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); color: #E4E2FA; }
 #hero .big { border-color: rgba(255,255,255,.16); }
 #hero .hr > .kc { border-color: rgba(255,255,255,.16) !important; }
@@ -463,6 +466,7 @@ body::before { display: none; }
       <div class="namerow">
         <input id="projName" aria-label="시나리오 이름" placeholder="시나리오 이름" autocomplete="off">
         <button class="btn primary" id="btnSave" type="button">저장</button>
+        <button class="btn" id="btnXlsx" type="button" title="가정, 근거, 계산 수식이 담긴 제출용 엑셀 파일">엑셀 내보내기</button>
       </div>
       <div class="ctx" id="ctx"></div>
     </div>
@@ -852,6 +856,825 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.RNPV = api;
 })(typeof window !== "undefined" ? window : globalThis);
 
+</script>
+<script>
+// 최소 XLSX 작성기: 외부 라이브러리 없이 수식, 캐시값, 서식, 열 너비, 틀 고정, 병합을 지원
+(function (root) {
+  "use strict";
+  const enc = (s) => new TextEncoder().encode(s);
+  const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+
+  // ---------- zip (store)
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zip(files, date) {
+    const d = date || new Date();
+    const dosT = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const dosD = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const parts = [], central = []; let off = 0;
+    for (const f of files) {
+      const name = enc(f.name), data = typeof f.data === "string" ? enc(f.data) : f.data, crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, dosT, true); h.setUint16(12, dosD, true); h.setUint32(14, crc, true);
+      h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), name, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      c.setUint16(12, dosT, true); c.setUint16(14, dosD, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
+      c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+      central.push(new Uint8Array(c.buffer), name);
+      off += 30 + name.length + data.length;
+    }
+    const cdSize = central.reduce((a, b) => a + b.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, cdSize, true); e.setUint32(16, off, true);
+    const all = parts.concat(central, [new Uint8Array(e.buffer)]);
+    const out = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let p = 0;
+    for (const a of all) { out.set(a, p); p += a.length; }
+    return out;
+  }
+
+  // ---------- addresses
+  function col(n) { let s = ""; n++; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; } // 0 → A
+  function colNum(s) { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
+  function parse(ref) { const m = /^([A-Z]+)(\d+)$/.exec(ref); return { c: colNum(m[1]), r: +m[2] }; }
+
+  // ---------- styles
+  const FONT = {
+    base: { color: "FF000000" }, input: { color: "FF0000FF" }, link: { color: "FF00803C" },
+    head: { color: "FFFFFFFF", bold: true }, title: { color: "FF26215C", bold: true, sz: 14 }, sub: { color: "FF26215C", bold: true, sz: 11 },
+    bold: { color: "FF000000", bold: true }, note: { color: "FF6B6B6B" }, warn: { color: "FFC00000" }, ok: { color: "FF00803C", bold: true },
+    big: { color: "FF26215C", bold: true, sz: 13 }, bandv: { color: "FFFFFFFF", bold: true, sz: 13 }, bandk: { color: "FFAFA9EC" },
+  };
+  const FILL = { input: "FFFFF5D6", head: "FF26215C", sec: "FFEEEDF5", na: "FFF2F2F2", band: "FF26215C", key: "FFF7F6FB" };
+  const NUMFMT = {
+    usd: "#,##0.0;(#,##0.0);\"–\"", usd2: "#,##0.00;(#,##0.00);\"–\"", usd3: "#,##0.000;(#,##0.000);0.000", pct: "0.0%", pct2: "0.00%", pct0: "0%",
+    yr: "0.00", y1: "0.0", year: "0", int: "#,##0", krw: "#,##0", x: "0.000", x2: "0.00\"x\"", f4: "0.0000", e: "0.00E+00",
+  };
+
+  class Book {
+    constructor() { this.sheets = []; this.st = new Map(); this.stList = []; this.style({}); }
+    sheet(name) { const s = new Sheet(this, name); this.sheets.push(s); return s; }
+    style(o) {
+      const k = JSON.stringify([o.font || "base", o.fill || "", o.fmt || "", !!o.wrap, o.align || "", o.valign || "", !!o.border, o.indent || 0]);
+      if (!this.st.has(k)) { this.st.set(k, this.stList.length); this.stList.push(o); }
+      return this.st.get(k);
+    }
+    stylesXml() {
+      const fonts = [], fontIdx = new Map(), fills = [], fillIdx = new Map(), fmts = [], fmtIdx = new Map();
+      const fontOf = (k) => { if (!fontIdx.has(k)) { fontIdx.set(k, fonts.length); const f = FONT[k]; fonts.push(`<font>${f.bold ? "<b/>" : ""}<sz val="${f.sz || 10}"/><color rgb="${f.color}"/><name val="맑은 고딕"/><family val="3"/><charset val="129"/></font>`); } return fontIdx.get(k); };
+      fontOf("base");
+      const fillOf = (k) => { if (!k) return 0; if (!fillIdx.has(k)) { fillIdx.set(k, fills.length + 2); fills.push(`<fill><patternFill patternType="solid"><fgColor rgb="${FILL[k]}"/><bgColor indexed="64"/></patternFill></fill>`); } return fillIdx.get(k); };
+      const fmtOf = (k) => { if (!k) return 0; if (k === "text") return 49; if (!fmtIdx.has(k)) { fmtIdx.set(k, 164 + fmts.length); fmts.push(`<numFmt numFmtId="${164 + fmts.length}" formatCode="${xmlEsc(NUMFMT[k] || k)}"/>`); } return fmtIdx.get(k); };
+      const xfs = this.stList.map((o) => {
+        const fo = fontOf(o.font || "base"), fi = fillOf(o.fill), nf = fmtOf(o.fmt);
+        const al = (o.wrap || o.align || o.valign || o.indent) ? `<alignment${o.align ? ` horizontal="${o.align}"` : ""}${o.valign ? ` vertical="${o.valign}"` : ' vertical="top"'}${o.wrap ? ' wrapText="1"' : ""}${o.indent ? ` indent="${o.indent}"` : ""}/>` : "";
+        return `<xf numFmtId="${nf}" fontId="${fo}" fillId="${fi}" borderId="${o.border ? 1 : 0}" xfId="0"${nf ? ' applyNumberFormat="1"' : ""} applyFont="1"${fi ? ' applyFill="1"' : ""}${o.border ? ' applyBorder="1"' : ""}${al ? ' applyAlignment="1">' + al + "</xf>" : "/>"}`;
+      });
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+        + (fmts.length ? `<numFmts count="${fmts.length}">${fmts.join("")}</numFmts>` : "")
+        + `<fonts count="${fonts.length}">${fonts.join("")}</fonts>`
+        + `<fills count="${fills.length + 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills.join("")}</fills>`
+        + `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFBFBCD9"/></bottom><diagonal/></border></borders>`
+        + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
+        + `<cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs>`
+        + `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    }
+    build(meta = {}) {
+      const files = [];
+      const n = this.sheets.length;
+      files.push({ name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${this.sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` });
+      files.push({ name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` });
+      const now = (meta.date || new Date()).toISOString().replace(/\.\d+Z$/, "Z");
+      files.push({ name: "docProps/core.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEsc(meta.title || "")}</dc:title><dc:creator>${xmlEsc(meta.creator || "")}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>` });
+      files.push({ name: "docProps/app.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Excel</Application></Properties>` });
+      files.push({ name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${this.sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>` });
+      files.push({ name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${this.sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` });
+      this.sheets.forEach((s, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: s.xml(i === 0, meta.noCache) }));
+      files.push({ name: "xl/styles.xml", data: this.stylesXml() });
+      return zip(files, meta.date);
+    }
+  }
+
+  class Sheet {
+    constructor(book, name) { this.book = book; this.name = name; this.cells = new Map(); this.widths = {}; this.merges = []; this.freeze = null; this.heights = {}; this.tab = null; this.dv = []; }
+    q() { return "'" + this.name.replace(/'/g, "''") + "'"; }
+    // 다른 시트에서 이 시트의 셀을 가리킬 때 쓰는 주소 ($ 절대참조)
+    abs(ref) { const p = parse(ref); return this.q() + "!$" + col(p.c) + "$" + p.r; }
+    range(a, b) { const p = parse(a), q = parse(b); return this.q() + "!$" + col(p.c) + "$" + p.r + ":$" + col(q.c) + "$" + q.r; }
+    set(ref, val, style) {
+      // val: number | string | null | {f, v}
+      let o = style || {};
+      if (val && typeof val === "object" && "f" in val && !o.font) o = Object.assign({}, o, { font: val.f.includes("!") ? "link" : "base" });
+      this.cells.set(ref, { val, s: this.book.style(o) });
+      return ref;
+    }
+    width(c, w) { this.widths[typeof c === "string" ? colNum(c) : c] = w; }
+    merge(a, b) { this.merges.push(a + ":" + b); }
+    // 데이터 유효성: list(목록) 또는 whole(정수 범위)
+    validate(ref, o) { this.dv.push(Object.assign({ ref }, o)); }
+    height(r, h) { this.heights[r] = h; }
+    xml(selected, noCache) {
+      const rows = new Map();
+      for (const [ref, c] of this.cells) { const p = parse(ref); if (!rows.has(p.r)) rows.set(p.r, []); rows.get(p.r).push([p.c, ref, c]); }
+      const rnums = [...rows.keys()].sort((a, b) => a - b);
+      let maxC = 0;
+      const body = rnums.map((r) => {
+        const cs = rows.get(r).sort((a, b) => a[0] - b[0]);
+        maxC = Math.max(maxC, cs[cs.length - 1][0]);
+        return `<row r="${r}"${this.heights[r] ? ` ht="${this.heights[r]}" customHeight="1"` : ""}>` + cs.map(([, ref, c]) => cellXml(ref, c, noCache)).join("") + "</row>";
+      }).join("");
+      const ws = Object.keys(this.widths).map(Number).sort((a, b) => a - b);
+      const cols = ws.length ? "<cols>" + ws.map((c) => `<col min="${c + 1}" max="${c + 1}" width="${this.widths[c]}" customWidth="1"/>`).join("") + "</cols>" : "";
+      let pane = "";
+      if (this.freeze) { const p = parse(this.freeze); const xs = p.c, ys = p.r - 1; pane = `<pane${xs ? ` xSplit="${xs}"` : ""}${ys ? ` ySplit="${ys}"` : ""} topLeftCell="${this.freeze}" activePane="${xs && ys ? "bottomRight" : ys ? "bottomLeft" : "topRight"}" state="frozen"/>`; }
+      const dim = rnums.length ? `A1:${col(maxC)}${rnums[rnums.length - 1]}` : "A1";
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
+        + ((this.tab || this.fit) ? `<sheetPr>${this.tab ? `<tabColor rgb="${this.tab}"/>` : ""}${this.fit ? '<pageSetUpPr fitToPage="1"/>' : ""}</sheetPr>` : "")
+        + `<dimension ref="${dim}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0"${selected ? ' tabSelected="1"' : ""}>${pane}</sheetView></sheetViews>`
+        + `<sheetFormatPr defaultRowHeight="16.5"/>${cols}<sheetData>${body}</sheetData>`
+        + (this.merges.length ? `<mergeCells count="${this.merges.length}">${this.merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : "")
+        + (this.dv.length ? `<dataValidations count="${this.dv.length}">${this.dv.map((d) => d.list
+          ? `<dataValidation type="list" allowBlank="1" showErrorMessage="1" errorTitle="입력값 확인" error="${xmlEsc(d.msg || "목록에서 고르십시오.")}" sqref="${d.ref}"><formula1>"${xmlEsc(d.list.join(","))}"</formula1></dataValidation>`
+          : `<dataValidation type="${d.type || "whole"}" operator="between" allowBlank="1" showErrorMessage="1" errorTitle="입력값 확인" error="${xmlEsc(d.msg || "")}" sqref="${d.ref}"><formula1>${d.min}</formula1><formula2>${d.max}</formula2></dataValidation>`).join("")}</dataValidations>` : "")
+        + `<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape"${this.fit ? ' fitToWidth="1" fitToHeight="0"' : ""}/></worksheet>`;
+    }
+  }
+
+  function cellXml(ref, c, noCache) {
+    const v = c.val, s = c.s ? ` s="${c.s}"` : "";
+    if (v === null || v === undefined || v === "") return `<c r="${ref}"${s}/>`;
+    if (typeof v === "number") return isFinite(v) ? `<c r="${ref}"${s}><v>${num(v)}</v></c>` : `<c r="${ref}"${s}/>`;
+    if (typeof v === "string") return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`;
+    const f = `<f>${xmlEsc(v.f.replace(/^=/, ""))}</f>`;
+    if (noCache || v.v === undefined || v.v === null || (typeof v.v === "number" && !isFinite(v.v))) return `<c r="${ref}"${s}>${f}</c>`;
+    if (typeof v.v === "string") return `<c r="${ref}"${s} t="str">${f}<v>${xmlEsc(v.v)}</v></c>`;
+    if (typeof v.v === "boolean") return `<c r="${ref}"${s} t="b">${f}<v>${v.v ? 1 : 0}</v></c>`;
+    return `<c r="${ref}"${s}>${f}<v>${num(v.v)}</v></c>`;
+  }
+  function num(x) { return String(Object.is(x, -0) ? 0 : x); }
+
+  const api = { Book, col, colNum, parse, zip, crc32 };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLSXW = api;
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script>
+// rNPV 제출용 엑셀: 앱 엔진(RNPV.compute)과 같은 산식을 셀 수식으로 옮기고, 앱 계산값을 캐시값으로 넣는다.
+(function (root) {
+  "use strict";
+  const XW = (typeof module !== "undefined" && module.exports) ? require("./xlsx_core.js") : root.XLSXW;
+  const { Book, col } = XW;
+  const has = (x) => x !== null && x !== undefined && x !== "";
+  const isNum = (x) => typeof x === "number" && isFinite(x);
+  const NY = 35;
+  const YC = (t) => col(2 + t); // 연도 t의 열 (C..AK)
+  const YL = YC(NY - 1);
+  const PH = ["전임상", "임상 1상", "임상 2상", "임상 3상", "허가심사(NDA/BLA)"];
+  const RG = ["US", "EU", "KR"], RGK = { US: "미국", EU: "EU4+UK", KR: "한국" };
+
+  function build(S, D, R, meta) {
+    meta = meta || {};
+    const bk = new Book();
+    const sh = {};
+    for (const n of ["요약", "입력", "가정", "개발단계", "피크매출", "연도별모델", "rNPV", "민감도", "기술이전", "계산방법", "출처", "검증"]) sh[n] = bk.sheet(n);
+    const st = {
+      title: { font: "title" }, sub: { font: "sub" }, note: { font: "note", wrap: false }, noteW: { font: "note", wrap: true },
+      head: { font: "head", fill: "head", align: "center", valign: "center", wrap: true }, headL: { font: "head", fill: "head", valign: "center", wrap: true },
+      sec: { font: "bold", fill: "sec" }, lab: {}, labW: { wrap: true }, bold: { font: "bold" },
+    };
+    const inp = (fmt) => ({ font: "input", fill: "input", fmt, border: true });
+    const bm = (fmt) => ({ fmt });                          // 벤치마크와 앱 값 상수(검은 글씨, 바탕 없음). 파란 글씨는 사용자 입력 전용
+    const fx = (fmt) => ({ fmt });                          // 수식(글꼴은 참조에 따라 자동)
+    const na = { fill: "na" };
+    const F = (f, v) => ({ f, v });
+    const IF0 = (o, b) => (has(o) ? o : b);
+
+    // 출처 번호 (출처 시트와 같은 번호)
+    const TA = D.pos.find((r) => r[0] === S.ta), MOD = D.mod.find((r) => r[0] === S.modality), BIO = D.bio.find((r) => r[0] === S.bioSel);
+    const COST = D.cost.find((r) => r[0] === TA[15]);
+    const EP = R.epiRow, BM = R.biomRow, SEG = D.seg.find((r) => r[0] === R.segment);
+    const LOE = D.loeTab.find((r) => r[0] === R.com.loeType);
+    const discRow = D.disc.find((r) => r[0] === S.discBasis) || D.disc[0];
+    const discIdx = D.disc.indexOf(discRow);
+    const discSrc = discIdx === 0 ? 3 : discIdx <= 2 ? 24 : 25;
+    const posSrc = /Citeline/.test(S.ta) ? 2 : 1;
+    const epiSrc = EP[1] === "신경퇴행" ? "17, 23" : "14, 15, 16, 23";
+    const nNum = (x) => (isNum(x) ? x : null);
+    const bioN = String(BIO[9] || "").split("/");
+
+    // =========================================================== 입력
+    const I = sh["입력"]; const iR = {};
+    I.set("A1", "입력: 사용자가 정한 항목", st.title);
+    I.set("A2", "파란 글씨와 노란 바탕 셀만 바꾸면 모든 시트가 다시 계산됩니다. '앱에서 변경' 표시 항목은 벤치마크 DB 조회를 바꾸므로 앱에서 고친 뒤 다시 내보내야 합니다.", st.note);
+    ["구분", "항목", "값", "단위", "바꾸는 곳", "설명"].forEach((h, i) => I.set(col(i) + "4", h, st.head));
+    let r = 5;
+    const inRow = (key, grp, label, val, unit, where, desc, fmt) => {
+      I.set("A" + r, grp, st.lab); I.set("B" + r, label, st.lab);
+      const editable = where === "엑셀에서 변경 가능";
+      I.set("C" + r, val === null || val === undefined ? "" : val, editable ? inp(fmt) : { fmt, fill: "na" });
+      I.set("D" + r, unit || "", st.note); I.set("E" + r, where, editable ? { font: "input" } : st.note); I.set("F" + r, desc || "", st.note);
+      iR[key] = "C" + r; r++;
+    };
+    const XL = "엑셀에서 변경 가능", APP = "앱에서 변경";
+    const sec = (t) => { I.set("A" + r, t, st.sec); for (let c = 1; c < 6; c++) I.set(col(c) + r, "", st.sec); r++; };
+    sec("기본");
+    inRow("name", "기본", "자산명(시나리오)", S.name || "", "", APP, "");
+    inRow("date", "기본", "내보낸 날짜", meta.dateStr || "", "", APP, "");
+    inRow("baseYear", "기본", "평가 기준연도", S.baseYear, "년", XL, "모든 시점 t는 이 연도 1월 1일 기준", "year");
+    inRow("fx", "기본", "환율", S.fx, "원/USD", XL, "요약, rNPV, 기술이전 시트의 원화 환산에 사용", "krw");
+    inRow("tax", "기본", "법인세율(지방세 포함)", S.tax, "%", XL, "출처 13", "pct");
+    inRow("discBasis", "기본", "할인율 기준", S.discBasis, "", APP, "적용 할인율은 가정 시트", null);
+    sec("대상 적응증과 PoS 범주");
+    inRow("indication", "대상", "적응증", S.indication, "", APP, "역학 벤치마크 조회 키");
+    inRow("ta", "대상", "치료영역(PoS)", S.ta, "", APP, "PoS, 기간, 비용, 피크도달기간 조회 키");
+    inRow("modality", "대상", "모달리티", S.modality, "", APP, "PoS 보정 계수와 LOE 유형 조회 키");
+    inRow("bioSel", "대상", "바이오마커 환자선별(PoS)", S.bioSel, "", APP, "PoS 보정 계수 조회 키");
+    inRow("biomarker", "대상", "대상 바이오마커", S.biomarker, "", APP, "양성률 조회 키");
+    inRow("line", "대상", "치료 차수", S.line, "", XL, "해당 없음, 1차, 2차, 3차 이상 중 하나. 차수 도달률 수식에 사용");
+    inRow("poolBasis", "대상", "환자 풀 기준(적용)", R.basis, "", APP, S.poolBasis.startsWith("자동") ? "적응증 기본값 자동 적용" : "직접 선택");
+    inRow("setting", "대상", "대상 세팅", S.setting, "", APP, EP[9] ? "표 정의 세팅: " + EP[9] : "");
+    inRow("segment", "대상", "약가 세그먼트(적용)", R.segment, "", APP, S.priceSeg.startsWith("자동") ? "적응증 기본값 자동 적용" : "직접 선택");
+    sec("개발 단계");
+    inRow("stageName", "개발", "현재 개발 단계", F(`CHOOSE(C${r + 1},"전임상","임상 1상","임상 2상","임상 3상","허가심사(NDA/BLA)")`, S.stage), "", "번호에서 자동", "아래 단계 번호를 바꾸면 함께 바뀜");
+    inRow("stage", "개발", "현재 단계 번호", PH.indexOf(S.stage) + 1, "1~5", XL, "1 전임상, 2 임상 1상, 3 임상 2상, 4 임상 3상, 5 허가심사", "int");
+    inRow("progress", "개발", "현재 단계 진행률", S.progress, "%", XL, "잔여 기간과 잔여 비용에만 반영. PoS는 그대로", "pct");
+    inRow("costFactor", "개발", "개발비 배수", S.costFactor, "배", XL, "치료영역 평균 비용(ERG)에 곱함", "yr");
+    sec("경쟁과 독점");
+    inRow("entryOrder", "경쟁", "시장 진입 순서", S.entryOrder, "번째", XL, "1~6", "int");
+    inRow("nComp", "경쟁", "경쟁군 총 제품 수", S.nComp, "개", XL, "1~8, 자사 포함. 진입 순서가 제품 수보다 크면 점유율 0", "int");
+    inRow("diff", "경쟁", "차별화 수준", S.diff, "", APP, "계수는 가정 시트");
+    inRow("classShare", "경쟁", "계열 점유율(해당 차수 중 경쟁 계열 비중)", has(S.classShare) ? S.classShare : "", "%", XL, "비우면 100%로 계산", "pct");
+    inRow("loeTypeSel", "경쟁", "LOE 유형 선택", S.loeType, "", APP, "적용 유형은 가정 시트");
+    inRow("orphan", "경쟁", "희귀의약품 지정", S.orphan, "예/아니오", XL, "LOE 연도 계산의 독점 기간 선택에 사용");
+    inRow("patent", "경쟁", "물질특허 만료연도", S.patentExpiry, "년", XL, "", "year");
+    sec("재무");
+    inRow("cogs", "재무", "매출원가율", S.cogs, "%", XL, "", "pct");
+    inRow("sga", "재무", "판관비율", S.sga, "%", XL, "", "pct");
+    inRow("royIn", "재무", "로열티 지급률(도입 기술)", S.royIn, "%", XL, "", "pct");
+    inRow("launchCost", "재무", "출시 전 상업화 비용", S.launchCost, "$mm", XL, "미국 출시 전 3년에 균등 배분. 출시까지 3년 미만이면 기준일 이전 몫은 이미 지출된 것으로 보고 제외", "usd");
+    inRow("nolOn", "재무", "이월결손금 반영", S.nolOn, "예/아니오", XL, "성공 경로에서 개발비와 출시비를 결손금으로 누적");
+    inRow("nolStart", "재무", "기존 이월결손금", S.nolStart || 0, "$mm", XL, "반영 '예'일 때만 사용", "usd");
+    sec("민감도 폭");
+    inRow("sPeak", "민감도", "피크매출 변동폭", S.sens.peak, "±%", XL, "", "pct");
+    inRow("sDisc", "민감도", "할인율 변동폭", S.sens.disc, "±%p", XL, "", "pct");
+    inRow("sMargin", "민감도", "비용률 변동폭", S.sens.margin, "±%p", XL, "", "pct");
+    inRow("sPos", "민감도", "PoS 변동폭", S.sens.pos, "±%p", XL, "", "pct");
+    sec("기술이전 조건");
+    const L = S.lic;
+    inRow("upfront", "기술이전", "선급금", L.upfront, "$mm", XL, "", "usd");
+    inRow("academic", "기술이전", "원개발자(대학 등) 배분율", L.academic, "%", XL, "", "pct");
+    inRow("royEnd", "기술이전", "로열티 종료연도 직접 입력", has(L.royEndOv) ? L.royEndOv : "", "년", XL, "비우면 지역별 LOE 연도에 종료", "year");
+    const msNames = ["임상 1상 진입", "임상 2상 진입", "임상 3상 진입", "허가 신청(NDA/BLA 제출)", "미국 허가 승인", "유럽 출시"];
+    msNames.forEach((nm, i) => inRow("ms" + i, "기술이전", "개발 마일스톤: " + nm, L.ms[i], "$mm", XL, "", "usd"));
+    L.sms.forEach(([th, amt], i) => { inRow("smTh" + i, "기술이전", `판매 마일스톤 ${i + 1}: 연매출 기준`, th, "$mm", XL, "", "usd"); inRow("smAmt" + i, "기술이전", `판매 마일스톤 ${i + 1}: 금액`, amt, "$mm", XL, "", "usd"); });
+    L.tiers.forEach(([rate, cap], i) => { inRow("tRate" + i, "기술이전", `로열티 ${i + 1}구간 요율`, rate, "%", XL, "", "pct"); if (i < 2) inRow("tCap" + i, "기술이전", `로열티 ${i + 1}구간 상한 매출`, cap, "$mm", XL, "", "usd"); });
+    const yn = { list: ["예", "아니오"], msg: "예 또는 아니오" };
+    I.validate(iR.line, { list: D.lists["치료 차수"], msg: "해당 없음, 1차, 2차, 3차 이상 중 하나" });
+    I.validate(iR.orphan, yn); I.validate(iR.nolOn, yn);
+    I.validate(iR.stage, { min: 1, max: 5, msg: "1~5의 정수" }); I.validate(iR.entryOrder, { min: 1, max: 6, msg: "1~6의 정수" }); I.validate(iR.nComp, { min: 1, max: 8, msg: "1~8의 정수" });
+    I.validate(iR.progress, { type: "decimal", min: 0, max: 0.95, msg: "0%~95%" });
+    for (const k of ["tax", "classShare", "cogs", "sga", "royIn", "academic", "tRate0", "tRate1", "tRate2"]) I.validate(iR[k], { type: "decimal", min: 0, max: 1, msg: "0%~100%" });
+    for (const k of ["baseYear", "patent"]) I.validate(iR[k], { min: 2000, max: 2100, msg: "2000~2100" });
+    I.width("A", 12); I.width("B", 40); I.width("C", 26); I.width("D", 10); I.width("E", 18); I.width("F", 60); I.freeze = "A5";
+    const IN = (k) => I.abs(iR[k]);
+
+    // =========================================================== 가정
+    const A = sh["가정"]; const aR = {};
+    A.set("A1", "가정: 벤치마크 DB에서 고른 값", st.title);
+    A.set("A2", "적용값(F열)만 계산에 쓰입니다. 적용값 = 직접 수정값(E열)이 있으면 그 값, 없으면 벤치마크 값(D열). E열에 값을 넣으면 벤치마크를 대체합니다.", st.note);
+    ["구분", "항목", "단위", "벤치마크 값", "직접 수정", "적용값", "출처 번호", "원문 위치", "값의 성격", "비고", "적용 구분"].forEach((h, i) => A.set(col(i) + "4", h, st.head));
+    r = 5;
+    const asec = (t) => { A.set("A" + r, t, st.sec); for (let c = 1; c < 11; c++) A.set(col(c) + r, "", st.sec); r++; };
+    // bench: number | {f,v}; ovr: 사용자 수정값(없으면 ""); applied: 엔진 적용값
+    const aRow = (key, grp, label, unit, bench, ovr, applied, src, loc, nature, note, fmt, opt = {}) => {
+      A.set("A" + r, grp); A.set("B" + r, label, st.labW); A.set("C" + r, unit || "", st.note);
+      A.set("D" + r, bench, (bench && typeof bench === "object") ? fx(fmt) : bm(fmt));
+      if (opt.noOv) { A.set("E" + r, "", na); A.set("F" + r, F(`D${r}`, applied), fx(fmt)); A.set("K" + r, "벤치마크", st.note); }
+      else {
+        A.set("E" + r, has(ovr) ? ovr : "", inp(fmt));
+        A.set("F" + r, F(`IF(E${r}="",D${r},E${r})`, applied), fx(fmt));
+        A.set("K" + r, F(`IF(E${r}="","벤치마크","벤치마크를 직접 수정")`, has(ovr) ? "벤치마크를 직접 수정" : "벤치마크"), st.note);
+      }
+      A.set("G" + r, src === null || src === undefined ? "" : String(src), { align: "center" }); A.set("H" + r, loc || "DB 미기록", st.note);
+      A.set("I" + r, nature || "", st.labW); A.set("J" + r, note || "", st.noteW);
+      aR[key] = r; r++;
+    };
+    const AF = (k) => A.abs("F" + aR[k]);
+    asec("할인율");
+    aRow("disc", "재무", "할인율", "%", discRow[1], S.discOv, R.disc, discSrc, "", "기관 자료 값", discRow[0] + ". " + discRow[2], "pct");
+    asec("단계별 PoS, 기간, 비용 (치료영역: " + S.ta + ", 모달리티: " + S.modality + ", 바이오마커 선별: " + S.bioSel + ")");
+    for (let k = 0; k < 5; k++) {
+      const p = R.phases[k], nm = PH[k];
+      const nTA = k === 0 ? null : TA[7 + k - 1], nMod = (k === 0 || k === 4) ? null : MOD[5 + k - 1];
+      if (k === 0) aRow("posB0", "개발", nm + " 다음 단계 전환확률(비임상)", "%", p.B, "", p.B, 3, "", "실측(ERG 모델 파라미터)", "치료영역 구분 없음", "pct", { noOv: true });
+      else aRow("posB" + k, "개발", nm + " PoS: 치료영역 값", "%", p.B, "", p.B, posSrc, "", isNum(nTA) ? `실측(n=${nTA.toLocaleString("en-US")})${nTA < 30 ? ", 소표본" : ""}` : "실측(n 미공개)", "", "pct", { noOv: true });
+      if (k === 0 || k === 4) {
+        aRow("posC" + k, "개발", nm + " 모달리티 계수", "배", 1, "", 1, "", "", "해당 없음", k === 0 ? "전임상은 보정 미적용" : "허가심사는 보정 미적용", "x", { noOv: true });
+        aRow("posD" + k, "개발", nm + " 바이오마커 계수", "배", 1, "", 1, "", "", "해당 없음", k === 0 ? "전임상은 보정 미적용" : "허가심사는 보정 미적용", "x", { noOv: true });
+      } else {
+        aRow("posC" + k, "개발", nm + " 모달리티 계수", "배", p.C, "", p.C, S.modality === "미적용" ? "" : 1, "", S.modality === "미적용" ? "보정 없음(1.0)" : `모달리티 PoS ÷ 전체평균 PoS(n=${isNum(nMod) ? nMod : "미공개"})${isNum(nMod) && nMod < 30 ? ", 소표본" : ""}`, "", "x", { noOv: true });
+        aRow("posD" + k, "개발", nm + " 바이오마커 계수", "배", p.D, "", p.D, 1, "", `바이오마커 ${S.bioSel} PoS ÷ 전체평균 PoS(n=${bioN[k - 1] || "미공개"})`, "", "x", { noOv: true });
+      }
+      const pb = aR["posB" + k], pc = aR["posC" + k], pd = aR["posD" + k];
+      aRow("pos" + k, "개발", nm + " PoS(다음 단계 전환확률)", "%", F(`MIN(0.99,F${pb}*MAX(F${pc},F${pd}))`, p.E), S.posOv[k], p.G, k === 0 ? 3 : posSrc, "", "산출값", "치료영역 값 × max(모달리티 계수, 바이오마커 계수), 상한 99%. 두 계수 중 큰 값 하나만 적용(이중 반영 방지)", "pct");
+      aRow("dur" + k, "개발", nm + " 기간", "년", p.H, S.durOv[k], p.J, k === 0 ? 3 : 1, "", k === 0 ? "실측(ERG)" : (/기간/.test(TA[18] || "") ? "대리값: " + TA[18] : "실측"), "", "yr");
+      aRow("costB" + k, "개발", nm + " 비용 기준값(" + COST[1] + ")", "$mm", COST[2 + k], "", COST[2 + k], 3, "", "실측(ERG 단계 평균 비용)", TA[18] && /비용/.test(TA[18]) ? TA[18] : "치료영역 비용 매핑: " + TA[15], "usd", { noOv: true });
+      aRow("cost" + k, "개발", nm + " 비용", "$mm", F(`F${aR["costB" + k]}*${IN("costFactor")}`, p.K), S.costOv[k], p.M, 3, "", "산출값", "기준값 × 개발비 배수(입력 시트)", "usd");
+    }
+    asec("상업화");
+    aRow("ttp", "상업화", "피크 도달기간", "년", R.com.ttpB, S.ttpOv, R.com.ttp, 4, "Table 2", `실측 중앙값(n=${TA[17]})${TA[17] < 10 ? ", 소표본" : ""}`, TA[18] && /피크/.test(TA[18]) ? TA[18] : "", "yr");
+    // 진입 순서 점유율 표는 아래에 따로 둔다(행 번호는 나중에 채움)
+    const entryRowAt = r; r++;
+    aRow("diff", "상업화", "차별화 계수(앱 선택: " + S.diff + ")", "배", R.com.diffB, S.diffOv, R.com.diffF, 6, "", "모델 가정치", "열위 0.7, 동등 1.0, 우위 1.3", "x2");
+    const classF = `IF(${IN("classShare")}="",1,${IN("classShare")})`;
+    const shareRowAt = r; r++;
+    aRow("loe1", "상업화", "LOE 후 1년차 잔존율", "%", R.com.loe1B, S.loe1Ov, R.com.loe1, R.com.loeType === D.loeSM ? 9 : 10, "", "2차 자료 근사", LOE[5], "pct");
+    aRow("loe2", "상업화", "LOE 후 2년차 잔존율", "%", R.com.loe2B, S.loe2Ov, R.com.loe2, R.com.loeType === D.loeSM ? 9 : 10, "", "모델 가정치", "", "pct");
+    aRow("loe3", "상업화", "LOE 후 3년차 잔존율", "%", R.com.loe3B, S.loe3Ov, R.com.loe3, R.com.loeType === D.loeSM ? 9 : 8, "", "모델 가정치", "", "pct");
+    aRow("decay", "상업화", "LOE 4년차부터 연간 감소율", "%", R.com.decayB, S.decayOv, R.com.decay, 8, "", "모델 가정치", "", "pct");
+    A.set("A" + r, "상업화"); A.set("B" + r, "LOE 잠식 유형(적용)"); A.set("D" + r, "", {}); A.set("F" + r, R.com.loeType, { align: "left" }); A.set("I" + r, S.loeType.startsWith("자동") ? "모달리티 기준 자동" : "직접 선택", st.labW); aR.loeType = r; r++;
+    const l12B = isNum(EP[14]) ? EP[14] : D.gen[0], l23B = isNum(EP[15]) ? EP[15] : D.gen[1];
+    aRow("l12", "시장", "1차→2차 치료 전환율", "%", l12B, "", l12B, isNum(EP[14]) ? 23 : "", "", isNum(EP[14]) ? "실측(적응증 자료)" : "모델 가정치(적응증 자료 없음)", "", "pct", { noOv: true });
+    aRow("l23", "시장", "2차→3차 치료 전환율", "%", l23B, "", l23B, isNum(EP[15]) ? 23 : "", "", isNum(EP[15]) ? "실측(적응증 자료)" : "모델 가정치(적응증 자료 없음)", "", "pct", { noOv: true });
+    const ln = IN("line");
+    aRow("line", "시장", F(`"차수 도달률("&${ln}&")"`, "차수 도달률(" + S.line + ")"), "%", F(`IF(OR(${ln}="해당 없음",${ln}="1차"),1,IF(${ln}="2차",F${aR.l12},F${aR.l12}*F${aR.l23}))`, R.reg.US.lineB), "", R.reg.US.lineB, "", "", "산출값", "1차 이하 100%, 2차 = 1→2 전환율, 3차 이상 = 1→2 × 2→3", "pct", { noOv: true });
+    // 진입 순서 점유율 + 시장 점유율
+    const er = entryRowAt;
+    A.set("A" + er, "상업화"); A.set("B" + er, F(`"진입 순서 점유율("&${IN("entryOrder")}&"번째 / "&${IN("nComp")}&"개)"`, `진입 순서 점유율(${S.entryOrder}번째 / ${S.nComp}개)`), st.labW); A.set("C" + er, "%", st.note);
+    aR.entry = er;
+    A.set("I" + er, "경험식(후발주자 점유율 ≈ 1/√진입순서)을 제품 수로 정규화", st.labW); A.set("G" + er, "5", { align: "center" }); A.set("H" + er, "아래 진입 순서 표", st.note);
+    A.set("K" + er, "벤치마크", st.note);
+    const sr = shareRowAt; aR.share = sr;
+    A.set("A" + sr, "상업화"); A.set("B" + sr, "피크 시장 점유율", st.labW); A.set("C" + sr, "%", st.note);
+    A.set("D" + sr, F(`MIN(0.9,F${er}*F${aR.diff})*${classF}`, R.com.shareB), fx("pct"));
+    A.set("E" + sr, has(S.shareOv) ? S.shareOv : "", inp("pct"));
+    A.set("F" + sr, F(`IF(E${sr}="",D${sr},E${sr})`, R.com.share), fx("pct"));
+    A.set("G" + sr, "5, 6", { align: "center" }); A.set("H" + sr, "", st.note); A.set("I" + sr, "산출값", st.labW);
+    A.set("J" + sr, "min(90%, 진입 순서 점유율 × 차별화 계수) × 계열 점유율", st.noteW);
+    A.set("K" + sr, F(`IF(E${sr}="","벤치마크","벤치마크를 직접 수정")`, has(S.shareOv) ? "벤치마크를 직접 수정" : "벤치마크"), st.note);
+    asec("규제: 출시 시차와 독점 규칙");
+    aRow("apEU", "규제", "EU 승인 시차(미국 승인 후)", "년", D.apLag[0], "", D.apLag[0], 19, "", "실측 코호트 값", "FDA→EMA 승인 약 13개월", "yr", { noOv: true });
+    aRow("apKR", "규제", "한국 승인 시차(미국 승인 후)", "년", D.apLag[1], "", D.apLag[1], 20, "", "실측 코호트 값", "MFDS 승인 시차 약 18개월(Choi 2023)", "yr", { noOv: true });
+    aRow("euNew", "규제", "EU 신규 제약 패키지 적용 시작 연도", "년", D.euNewYr, "", D.euNewYr, 28, "", "모델 가정치", "이 연도 이후 EMA 허가분에 신규 규칙 적용 가정", "year", { noOv: true });
+    r++;
+    A.set("A" + r, "독점 규칙", st.sub); r++;
+    const RH = ["D", "E", "F", "G", "H"];
+    A.set("B" + r, "규칙", st.headL); A.set("C" + r, "", st.head); ["특허연장 상한(년)", "허가 후 잔존 상한(년)", "저분자 독점(년)", "바이오 독점(년)", "희귀 독점(년)"].forEach((h, i) => A.set(RH[i] + r, h, st.head));
+    A.set("I" + r, "", st.head); A.set("J" + r, "근거", st.headL); A.height(r, 30); r++;
+    const rulesTop = r;
+    D.loeRules.forEach((row) => { A.set("B" + r, row[0]); for (let j = 1; j <= 5; j++) A.set(RH[j - 1] + r, row[j], bm("y1")); A.set("J" + r, row[6] || "", st.noteW); r++; });
+    const RU = (i, j) => A.abs(RH[j - 1] + (rulesTop + i)); // i: 0 US,1 EU현행,2 EU신규,3 KR; j: 1 cap,2 pc,3 sm,4 bio,5 orphan
+    r++;
+    A.set("A" + r, `진입 순서 점유율 표 (행: 경쟁군 총 제품 수, 열: 진입 순서)`, st.sub); r++;
+    const EH = ["D", "E", "F", "G", "H", "I"];
+    A.set("B" + r, "총 제품 수(행), 진입 순서(열)", st.headL); A.set("C" + r, "", st.head); EH.forEach((c, i) => A.set(c + r, i + 1, st.head)); r++;
+    const entTop = r;
+    for (let j = 0; j < 8; j++) { A.set("B" + r, j + 1, { font: "bold", align: "center" }); EH.forEach((c, i) => { const v = D.entry[i][j]; A.set(c + r, isNum(v) ? v : "", bm("pct")); }); r++; }
+    const entRange = `$D$${entTop}:$I$${entTop + 7}`;
+    A.set("D" + er, F(`IF(${IN("entryOrder")}>${IN("nComp")},0,INDEX(${entRange},${IN("nComp")},${IN("entryOrder")}))`, R.com.entryShare), fx("pct"));
+    A.set("E" + er, "", na); A.set("F" + er, F(`D${er}`, R.com.entryShare), fx("pct"));
+    A.width("A", 9); A.width("B", 38); A.width("C", 7); A.width("D", 13); A.width("E", 11); A.width("F", 13); A.width("G", 9); A.width("H", 12); A.width("I", 30); A.width("J", 48); A.width("K", 16);
+    A.freeze = "C5";
+
+    // =========================================================== 개발단계
+    const P = sh["개발단계"]; const pR = {};
+    const MR = { t: 16, year: 17, mid: 18, df: 19, dev0: 20, devTot: 25, launch: 26, lf: { US: 27, EU: 28, KR: 29 }, s: { US: 30, EU: 31, KR: 32 }, rev: 33,
+      cogs: 34, sga: 35, roy: 36, ebit: 37, nolOpen: 38, taxable: 39, taxv: 40, tax0: 41, ccf: 42, ccfRisk: 43, devRisk: 44, launchRisk: 45, fcf: 46, pv: 47, cum: 48,
+      unr: 49, unrPV: 50, d: { US: 51, EU: 52, KR: 53 }, revDelay: 54, ccfDelay: 55 };
+    const M = sh["연도별모델"];
+    const MROW = (row) => M.range(YC(0) + row, YL + row);
+    P.set("A1", "개발단계: 단계별 잔여 기간, 비용, 도달 확률", st.title);
+    P.set("A2", "현재 단계 번호와 진행률은 입력 시트, PoS와 기간과 비용은 가정 시트의 적용값을 씁니다.", st.note);
+    const ph = ["단계", "번호", "포함(1=남은 단계)", "PoS 적용", "기간 적용(년)", "비용 적용($mm)", "잔여 기간(년)", "시작 시점(t)", "종료 시점(t)", "도달 확률", "잔여 비용($mm)", "개발비 현재가치($mm)", "위험조정 개발비 PV($mm)", "PoS(보정 제외)", "도달 확률(보정 제외)"];
+    ph.forEach((h, i) => P.set(col(i) + "4", h, st.head)); P.height(4, 45);
+    const stg = IN("stage"), prog = IN("progress");
+    for (let k = 0; k < 5; k++) {
+      const rr = 5 + k, m = R.model[k], o = k + 1;
+      P.set("A" + rr, PH[k], st.bold); P.set("B" + rr, o, { align: "center" });
+      P.set("C" + rr, F(`IF(B${rr}>=${stg},1,0)`, m.inc), fx("int"));
+      P.set("D" + rr, F(AF("pos" + k), m.D), fx("pct"));
+      P.set("E" + rr, F(AF("dur" + k), R.phases[k].J), fx("yr"));
+      P.set("F" + rr, F(AF("cost" + k), R.phases[k].M), fx("usd"));
+      P.set("G" + rr, F(`IF(B${rr}<${stg},0,IF(B${rr}=${stg},E${rr}*(1-${prog}),E${rr}))`, m.E), fx("yr"));
+      P.set("H" + rr, k === 0 ? F("0", 0) : F(`I${rr - 1}`, m.F), fx("yr"));
+      P.set("I" + rr, F(`H${rr}+G${rr}`, m.G), fx("yr"));
+      P.set("J" + rr, k === 0 ? F(`IF(B${rr}<${stg},0,1)`, m.H) : F(`IF(B${rr}<${stg},0,IF(B${rr}=${stg},1,J${rr - 1}*D${rr - 1}))`, m.H), fx("pct"));
+      P.set("K" + rr, F(`IF(B${rr}<${stg},0,IF(B${rr}=${stg},F${rr}*(1-${prog}),F${rr}))`, m.I), fx("usd"));
+      P.set("L" + rr, F(`SUMPRODUCT(${MROW(MR.dev0 + k)},${MROW(MR.df)})`, m.J), fx("usd"));
+      P.set("M" + rr, F(`J${rr}*L${rr}`, m.K), fx("usd"));
+      const pTA = IF0(S.posOv[k], R.phases[k].B);
+      P.set("N" + rr, F(`IF(${A.abs("E" + aR["pos" + k])}="",${AF("posB" + k)},${A.abs("E" + aR["pos" + k])})`, pTA), fx("pct"));
+      P.set("O" + rr, k === 0 ? F(`IF(B${rr}<${stg},0,1)`, R.hTA[0]) : F(`IF(B${rr}<${stg},0,IF(B${rr}=${stg},1,O${rr - 1}*N${rr - 1}))`, R.hTA[k]), fx("pct"));
+    }
+    P.set("A11", "누적 승인확률(LOA)", st.bold); P.set("C11", F("J9*D9", R.LOA), fx("pct2")); pR.LOA = "C11"; P.set("D11", "허가심사 도달 확률 × 허가심사 PoS", st.note);
+    P.set("A12", "미국 승인 시점(t, 년)", st.bold); P.set("C12", F("I9", R.tAppr), fx("yr")); pR.tAppr = "C12"; P.set("D12", "허가심사 종료 시점", st.note);
+    P.set("A13", "미국 승인 연도", st.bold); P.set("C13", F(`${IN("baseYear")}+C12`, R.apprYear), fx("y1")); pR.apprYear = "C13"; P.set("D13", "기준연도 + 승인 시점", st.note);
+    P.set("A14", "누적 승인확률(보정 제외)", st.bold); P.set("C14", F("O9*N9", R.loaTA), fx("pct2")); pR.loaTA = "C14"; P.set("D14", "모달리티와 바이오마커 보정을 뺀 값. rNPV 시트의 보정 제외 rNPV에 사용", st.note);
+    P.set("A15", "위험조정 개발비 PV 합계($mm)", st.bold); P.set("C15", F("SUM(M5:M9)", R.model.reduce((a, p) => a + p.K, 0)), fx("usd")); pR.sumK = "C15";
+    P.width("A", 30); for (let c = 1; c < 15; c++) P.width(c, 13); P.width("B", 6);
+    P.freeze = "B5";
+    const PA = (k) => P.abs(pR[k]);
+
+    // =========================================================== 피크매출
+    const K = sh["피크매출"]; const kR = {};
+    K.set("A1", "피크매출: 지역별 환자 풀에서 피크매출까지", st.title);
+    K.set("A2", `적응증: ${S.indication}, 환자 풀 기준: ${R.basis}, 세팅: ${S.setting}${EP[9] ? " (" + EP[9] + ")" : ""}, 바이오마커: ${S.biomarker}, 약가 세그먼트: ${R.segment}`, st.note);
+    K.set("A3", F(`"치료 차수: "&${IN("line")}`, "치료 차수: " + S.line), st.note);
+    K.set("A4", "항목", st.head); K.set("B4", "단위", st.head);
+    const RC = { US: ["C", "D", "E"], EU: ["F", "G", "H"], KR: ["I", "J", "K"] };
+    RG.forEach((rg) => { K.set(RC[rg][0] + "4", RGK[rg], st.head); K.set(RC[rg][1] + "4", "", st.head); K.set(RC[rg][2] + "4", "", st.head); K.merge(RC[rg][0] + "4", RC[rg][2] + "4");
+      ["벤치마크", "직접 수정", "적용값"].forEach((h, i) => K.set(RC[rg][i] + "5", h, st.head)); });
+    ["출처 번호", "값의 성격", "비고", "직접 수정 지역"].forEach((h, i) => { K.set(col(11 + i) + "4", h, st.head); K.set(col(11 + i) + "5", "", st.head); K.merge(col(11 + i) + "4", col(11 + i) + "5"); });
+    K.set("A5", "", st.head); K.set("B5", "", st.head); K.merge("A4", "A5"); K.merge("B4", "B5");
+    r = 6;
+    // spec per region: {bench: number|{f,v}|null(n/a), ov, applied, fmt}
+    const kRow = (key, label, unit, spec, src, nature, note, opt = {}) => {
+      K.set("A" + r, label, st.labW); K.set("B" + r, unit, st.note);
+      for (const rg of RG) {
+        const [cB, cO, cA] = RC[rg], x = spec(rg);
+        if (x.direct) { // 사용자 입력 값만 있는 항목
+          K.set(cB + r, "", na); K.set(cO + r, "", na); K.set(cA + r, x.applied, inp(x.fmt));
+        } else if ("only" in x) { // 수식만 있는 항목
+          K.set(cB + r, "", na); K.set(cO + r, "", na); K.set(cA + r, x.only, fx(x.fmt));
+        } else {
+          K.set(cB + r, x.bench, (x.bench && typeof x.bench === "object") ? fx(x.fmt) : bm(x.fmt));
+          K.set(cO + r, has(x.ov) ? x.ov : "", inp(x.fmt));
+          K.set(cA + r, F(`IF(${cO}${r}="",${cB}${r},${cO}${r})`, x.applied), fx(x.fmt));
+        }
+      }
+      K.set("L" + r, src == null ? "" : String(src), { align: "center" }); K.set("M" + r, nature || "", st.labW); K.set("N" + r, note || "", st.noteW);
+      if (!opt.noOvCol) {
+        const parts = RG.filter((rg) => !spec(rg).direct && !("only" in spec(rg))).map((rg) => `IF(${RC[rg][1]}${r}<>"","${RGK[rg]} ","")`);
+        const cur = RG.filter((rg) => { const x = spec(rg); return !x.direct && !("only" in x) && has(x.ov); }).map((rg) => RGK[rg]).join(" ");
+        K.set("O" + r, parts.length ? F(`TRIM(${parts.join("&")})`, cur) : "", st.note);
+      }
+      kR[key] = r; r++;
+    };
+    const KA = (key, rg) => RC[rg][2] + kR[key];
+    const reg = R.reg, O = S.reg;
+    const ki = { US: 0, EU: 1, KR: 2 };
+    const poolRaw = (rg) => (R.basis === "연간 발생" ? EP[3 + ki[rg]] : EP[6 + ki[rg]]);
+    kRow("pool", "환자 풀(" + R.basis + ")", "명", (rg) => ({ bench: reg[rg].poolB, ov: O[rg].pool, applied: reg[rg].pool, fmt: "int" }), epiSrc,
+      RG.some((rg) => !isNum(poolRaw(rg))) ? "실측(자료 없는 지역은 0)" : "실측", "적응증 비고는 출처 시트 참조");
+    kRow("setting", "세팅 비율", "%", (rg) => ({ bench: reg[rg].settingB, ov: O[rg].setting, applied: reg[rg].setting, fmt: "pct" }), "14, 15, 16, 23",
+      S.setting === "전체 환자" ? "전체 환자 선택(100%)" : "실측" + (RG.some((rg) => reg[rg].settingMiss) ? "(자료 없는 지역은 0)" : ""), EP[9] ? "정의: " + EP[9] : "");
+    kRow("recur", "재발 가산 비율", "%", (rg) => ({ bench: reg[rg].recurB, ov: O[rg].recur, applied: reg[rg].recur, fmt: "pct" }), 30,
+      S.setting === "전체 환자" ? "전체 환자 선택(0)" : "실측 조합(국소 비율 × 재발률)", EP[25] || "");
+    kRow("bio", "바이오마커 양성률", "%", (rg) => ({ bench: reg[rg].bioB, ov: O[rg].bio, applied: reg[rg].bio, fmt: "pct" }), S.biomarker === "없음" ? "" : 18,
+      S.biomarker === "없음" ? "해당 없음(100%)" : "실측", typeof BM[5] === "string" ? BM[5] : "");
+    kRow("line", "차수 도달률", "%", (rg) => ({ bench: F(AF("line"), reg[rg].lineB), ov: O[rg].line, applied: reg[rg].line, fmt: "pct" }), "", "가정 시트 산출값", R.lineNote);
+    kRow("avail", "급여, 가용률", "%", (rg) => ({ bench: reg[rg].availB, ov: O[rg].avail, applied: reg[rg].avail, fmt: "pct" }), "19, 20", "실측(EU WAIT, 한국 급여율)", "미국은 100% 가정");
+    const tgt = (rg) => { const c = RC[rg][2]; return `${c}${kR.pool}*(${c}${kR.setting}+${c}${kR.recur})*${c}${kR.bio}*${c}${kR.line}*${c}${kR.avail}`; };
+    kRow("target", "대상 환자 수", "명", (rg) => ({ bench: F(tgt(rg), reg[rg].targetB), ov: O[rg].target, applied: reg[rg].target, fmt: "int" }), "", "산출값", "환자 풀 × (세팅 + 재발 가산) × 바이오마커 × 차수 도달 × 급여");
+    kRow("treat", "치료율", "%", (rg) => ({ bench: reg[rg].treatB, ov: O[rg].treat, applied: reg[rg].treat, fmt: "pct" }), 23, "실측 또는 문헌 추정", "");
+    kRow("share", "피크 시장 점유율", "%", (rg) => ({ only: F(AF("share"), reg[rg].share), fmt: "pct" }), "5, 6", "가정 시트 적용값", "세 지역 공통", { noOvCol: true });
+    kRow("dur", "연간 치료기간", "년", (rg) => ({ direct: true, applied: reg[rg].dur, fmt: "yr" }), "", "사용자 입력", "1년 = 연간 약가 전액. 유병 기준이면 연간 지속률(≤1)", { noOvCol: true });
+    kRow("priceRatio", "약가 비율(미국 대비)", "배", (rg) => ({ bench: reg[rg].priceRatioB, ov: O[rg].priceRatio, applied: reg[rg].priceRatio, fmt: "pct" }), 21, "실측", "미국은 1.0");
+    const usPriceNote = reg.US.priceNeed ? `비항암 세그먼트는 미국 약가를 직접 입력해야 함. 미입력 시 0(참고 중앙값 $${Math.round(SEG[10]).toLocaleString("en-US")})` : "미국 항암 출시가 중앙값";
+    kRow("price", "연간 약가", "USD", (rg) => rg === "US"
+      ? ({ bench: reg.US.priceMiss ? 0 : reg.US.priceB, ov: O.US.price, applied: reg.US.price, fmt: "int" })
+      : ({ bench: F(`$E$${r}*${RC[rg][2]}${kR.priceRatio}`, reg[rg].priceB), ov: O[rg].price, applied: reg[rg].price, fmt: "int" }), 26, "실측(미국), 산출값(EU, 한국 = 미국 약가 × 비율)", usPriceNote);
+    kRow("gtn", "GTN 할인율", "%", (rg) => ({ bench: reg[rg].gtnB, ov: O[rg].gtn, applied: reg[rg].gtn, fmt: "pct" }), 22, "실측", "");
+    kRow("lag", "출시 지연(미국 승인 대비)", "년", (rg) => ({ bench: reg[rg].lagB, ov: O[rg].lag, applied: reg[rg].lag, fmt: "yr" }), "19, 20", "모델 가정치(코호트 합산)", D.lagNote[2] ? "EU: " + D.lagNote[1] + " / 한국: " + D.lagNote[2] : "");
+    const pk = (rg) => { const c = RC[rg][2]; return `${c}${kR.target}*${c}${kR.treat}*${c}${kR.share}*${c}${kR.dur}*${c}${kR.price}*(1-${c}${kR.gtn})/1000000`; };
+    kRow("peak", "피크매출", "$mm", (rg) => ({ bench: F(pk(rg), reg[rg].peakB), ov: O[rg].peak, applied: reg[rg].peak, fmt: "usd" }), "", "산출값", "대상 환자 × 치료율 × 점유율 × 치료기간 × 약가 × (1 − GTN) ÷ 100만");
+    kRow("appr", "승인 연도", "년", (rg) => ({ only: rg === "US" ? F(PA("apprYear"), reg.US.apprYear) : F(`$E$${r}+${AF(rg === "EU" ? "apEU" : "apKR")}`, reg[rg].apprYear), fmt: "y1" }), "19, 20", "산출값", "미국 = 기준연도 + 승인 시점, EU와 한국 = 미국 + 승인 시차", { noOvCol: true });
+    kRow("euNew", "EU 신규 제도 적용", "", (rg) => (rg === "EU" ? { only: F(`IF(INT(H${r - 1})>=${AF("euNew")},"예","아니오")`, reg.EU.euNewRegime ? "예" : "아니오"), fmt: null } : { only: "", fmt: null }), 28, "", "EU 승인 연도가 신규 패키지 시작 연도(가정 시트) 이상이면 신규 독점 규칙 적용", { noOvCol: true });
+    const sm = `${A.abs("F" + aR.loeType)}="${D.loeSM}"`;
+    const orp = `${IN("orphan")}="예"`, pe = IN("patent");
+    const loeF = (ap, cap, pc, smv, biov, orpv) => { const excl = `IF(${sm},${smv},${biov})`; return `MAX(${pe}+MIN(${cap},MAX(0,${ap}+${pc}-${pe})),${ap}+IF(${orp},MAX(${orpv},${excl}),${excl}))`; };
+    const ar = kR.appr, eur = kR.euNew;
+    const newOr = (j) => `IF($H$${eur}="예",${RU(2, j)},${RU(1, j)})`;
+    kRow("loe", "LOE 연도(독점 종료)", "년", (rg) => ({
+      bench: rg === "US" ? F(loeF(`E${ar}`, RU(0, 1), RU(0, 2), RU(0, 3), RU(0, 4), RU(0, 5)), reg.US.loeB)
+        : rg === "EU" ? F(loeF(`H${ar}`, RU(1, 1), RU(1, 2), newOr(3), newOr(4), newOr(5)), reg.EU.loeB)
+          : F(loeF(`K${ar}`, RU(3, 1), RU(3, 2), RU(3, 3), RU(3, 4), RU(3, 5)), reg.KR.loeB),
+      ov: O[rg].loe, applied: reg[rg].loe, fmt: "y1" }), "27, 28, 29", "산출값(법정 규칙)", "max(물질특허 만료 + 특허연장, 승인 연도 + 독점 기간). 연장 = min(상한, max(0, 승인 + 허가 후 잔존 상한 − 특허 만료))");
+    r++;
+    K.set("A" + r, "합산 피크매출", st.bold); K.set("B" + r, "$mm", st.note);
+    K.set("C" + r, F(`E${kR.peak}+H${kR.peak}+K${kR.peak}`, R.peakTotal), Object.assign(fx("usd"), { font: "bold" })); kR.total = r; r++;
+    K.width("A", 26); K.width("B", 6); for (let c = 2; c < 11; c++) K.width(c, 12); K.width("L", 10); K.width("M", 24); K.width("N", 50); K.width("O", 12);
+    K.freeze = "C6";
+    const KK = (key, rg) => K.abs(KA(key, rg));
+
+    // =========================================================== 연도별모델
+    M.set("A1", "연도별모델: 35년 현금흐름 (USD 백만)", st.title);
+    M.set("A2", "t는 기준연도 1월 1일부터 경과 연수, 현금흐름은 연중(t + 0.5)에 발생한다고 보고 할인합니다.", st.note);
+    M.set("A3", "주요 시점과 계수", st.sub);
+    const key = (rr, label, f, v, fmt, note) => { M.set("A" + rr, label); M.set("C" + rr, F(f, v), fx(fmt)); M.set("D" + rr, note || "", st.note); };
+    key(4, "미국 출시 시점(t)", `${PA("tAppr")}+${KK("lag", "US")}`, R.B15, "yr", "승인 시점 + 출시 지연");
+    key(5, "EU 출시 시점(t)", `${PA("tAppr")}+${KK("lag", "EU")}`, R.B16, "yr", "");
+    key(6, "한국 출시 시점(t)", `${PA("tAppr")}+${KK("lag", "KR")}`, R.B17, "yr", "");
+    key(7, "미국 LOE 시점(t)", `${KK("loe", "US")}-${IN("baseYear")}`, R.B18, "yr", "LOE 연도 − 기준연도");
+    key(8, "EU LOE 시점(t)", `${KK("loe", "EU")}-${IN("baseYear")}`, R.B21, "yr", "");
+    key(9, "한국 LOE 시점(t)", `${KK("loe", "KR")}-${IN("baseYear")}`, R.B22, "yr", "");
+    key(10, "출시 곡선 기울기 k", `6.089/${AF("ttp")}`, R.kS, "f4", "로지스틱: 출시 시점에 피크의 약 2%, 피크 도달기간에 약 90% 도달");
+    key(11, "출시 곡선 중앙점 m(년)", `0.63915*${AF("ttp")}`, R.mS, "f4", "");
+    key(12, "영업이익률(1 − 원가 − 판관비 − 로열티)", `1-${IN("cogs")}-${IN("sga")}-${IN("royIn")}`, 1 - S.cogs - S.sga - S.royIn, "pct", "");
+    key(13, "누적 승인확률(LOA)", PA("LOA"), R.LOA, "pct2", "");
+    const MK = { L: { US: "$C$4", EU: "$C$5", KR: "$C$6" }, E: { US: "$C$7", EU: "$C$8", KR: "$C$9" }, k: "$C$10", m: "$C$11", marg: "$C$12", LOA: "$C$13" };
+    M.set("A15", "항목", st.headL); M.set("B15", "설명", st.headL);
+    for (let t = 0; t < NY; t++) M.set(YC(t) + "15", "Y" + (t + 1), st.head);
+    const Y = R.years;
+    const rowLab = (rr, label, note, bold) => { M.set("A" + rr, label, bold ? st.bold : {}); M.set("B" + rr, note || "", st.note); };
+    const fill = (rr, fn, fmt, bold) => { for (let t = 0; t < NY; t++) { const c = YC(t), [f, v] = fn(t, c, t ? YC(t - 1) : null); M.set(c + rr, F(f, v), Object.assign(fx(fmt), bold ? { font: "bold" } : {})); } };
+    rowLab(MR.t, "t(경과 연수)"); for (let t = 0; t < NY; t++) M.set(YC(t) + MR.t, t, { fmt: "int", align: "center" });
+    rowLab(MR.year, "연도"); fill(MR.year, (t, c) => [`${IN("baseYear")}+${c}${MR.t}`, Y[t].year], "year");
+    rowLab(MR.mid, "연중 시점(t + 0.5)"); fill(MR.mid, (t, c) => [`${c}${MR.t}+0.5`, Y[t].mid], "y1");
+    rowLab(MR.df, "할인계수", "(1 + 할인율)^−연중 시점"); fill(MR.df, (t, c) => [`(1+${AF("disc")})^(-${c}${MR.mid})`, Y[t].df], "f4");
+    for (let k = 0; k < 5; k++) {
+      const pr = 5 + k;
+      rowLab(MR.dev0 + k, "개발비: " + PH[k], k === 0 ? "잔여 비용을 단계 기간에 균등 배분" : "");
+      fill(MR.dev0 + k, (t, c) => [`IF(${P.abs("G" + pr)}=0,0,${P.abs("K" + pr)}*MAX(0,MIN(${c}${MR.t}+1,${P.abs("I" + pr)})-MAX(${c}${MR.t},${P.abs("H" + pr)}))/${P.abs("G" + pr)})`, Y[t].dev[k]], "usd");
+    }
+    rowLab(MR.devTot, "개발비 합계", "", true); fill(MR.devTot, (t, c) => [`SUM(${c}${MR.dev0}:${c}${MR.dev0 + 4})`, Y[t].devTot], "usd", true);
+    rowLab(MR.launch, "출시 전 상업화 비용", "미국 출시 전 3년 균등, 기준일 이전 몫 제외"); fill(MR.launch, (t, c) => [`${IN("launchCost")}*MAX(0,MIN(${c}${MR.t}+1,${MK.L.US})-MAX(${c}${MR.t},${MK.L.US}-3))/3`, Y[t].launch], "usd");
+    const lfF = (c, rg) => `IF(${c}${MR.mid}<${MK.E[rg]},1,IF(${c}${MR.mid}-${MK.E[rg]}<1,${AF("loe1")},IF(${c}${MR.mid}-${MK.E[rg]}<2,${AF("loe2")},${AF("loe3")}*(1-${AF("decay")})^INT(${c}${MR.mid}-${MK.E[rg]}-2))))`;
+    for (const rg of RG) { rowLab(MR.lf[rg], "LOE 잔존 계수: " + RGK[rg], rg === "US" ? "LOE 전 1, 이후 1년차, 2년차, 3년차 이후 감소" : ""); fill(MR.lf[rg], (t, c) => [lfF(c, rg), Y[t]["lf" + rg]], "pct"); }
+    const salesF = (c, rg, Lx, lfRow) => `IF(${c}${MR.t}+1<=${Lx},0,${KK("peak", rg)}*(${c}${MR.t}+1-MAX(${c}${MR.t},${Lx}))/(1+EXP(-${MK.k}*((MAX(${c}${MR.t},${Lx})+${c}${MR.t}+1)/2-${Lx}-${MK.m})))*${c}${lfRow})`;
+    for (const rg of RG) { rowLab(MR.s[rg], "매출: " + RGK[rg], rg === "US" ? "피크 × 로지스틱 곡선(그해 판매 구간의 중앙 시점) × 판매 일할 × LOE 잔존" : ""); fill(MR.s[rg], (t, c) => [salesF(c, rg, MK.L[rg], MR.lf[rg]), Y[t]["s" + rg]], "usd"); }
+    rowLab(MR.rev, "매출 합계", "", true); fill(MR.rev, (t, c) => [`SUM(${c}${MR.s.US}:${c}${MR.s.KR})`, Y[t].rev], "usd", true);
+    rowLab(MR.cogs, "매출원가"); fill(MR.cogs, (t, c) => [`-${c}${MR.rev}*${IN("cogs")}`, Y[t].cogs], "usd");
+    rowLab(MR.sga, "판관비"); fill(MR.sga, (t, c) => [`-${c}${MR.rev}*${IN("sga")}`, Y[t].sga], "usd");
+    rowLab(MR.roy, "로열티 지급"); fill(MR.roy, (t, c) => [`-${c}${MR.rev}*${IN("royIn")}`, Y[t].roy], "usd");
+    rowLab(MR.ebit, "영업이익", "", true); fill(MR.ebit, (t, c) => [`${c}${MR.rev}+${c}${MR.cogs}+${c}${MR.sga}+${c}${MR.roy}`, Y[t].ebit], "usd", true);
+    const nol = `${IN("nolOn")}="예"`;
+    rowLab(MR.nolOpen, "기초 이월결손금", "전년 기초 − 전년 과세표준(0 미만이면 0)");
+    fill(MR.nolOpen, (t, c, p) => [t === 0 ? `IF(${nol},${IN("nolStart")},0)` : `MAX(0,${p}${MR.nolOpen}-${p}${MR.taxable})`, Y[t].nolOpen], "usd");
+    rowLab(MR.taxable, "과세표준(결손금 반영 전)", "영업이익 − (반영 시) 개발비와 출시비"); fill(MR.taxable, (t, c) => [`${c}${MR.ebit}-IF(${nol},${c}${MR.devTot}+${c}${MR.launch},0)`, Y[t].taxable], "usd");
+    rowLab(MR.taxv, "법인세", "−max(0, 과세표준 − 기초 결손금) × 세율"); fill(MR.taxv, (t, c) => [`-MAX(0,${c}${MR.taxable}-${c}${MR.nolOpen})*${IN("tax")}`, Y[t].taxv], "usd");
+    rowLab(MR.tax0, "법인세(결손금 미반영 비교용)"); fill(MR.tax0, (t, c) => [`-MAX(0,${c}${MR.ebit})*${IN("tax")}`, Y[t].tax0], "usd");
+    rowLab(MR.ccf, "상업화 현금흐름(세후)", "영업이익 + 법인세", true); fill(MR.ccf, (t, c) => [`${c}${MR.ebit}+${c}${MR.taxv}`, Y[t].ccf], "usd", true);
+    rowLab(MR.ccfRisk, "위험조정 상업화 현금흐름", "× LOA"); fill(MR.ccfRisk, (t, c) => [`${c}${MR.ccf}*${MK.LOA}`, Y[t].ccfRisk], "usd");
+    rowLab(MR.devRisk, "위험조정 개발비", "각 단계 개발비 × 그 단계 도달 확률");
+    fill(MR.devRisk, (t, c) => [`-SUMPRODUCT(${c}${MR.dev0}:${c}${MR.dev0 + 4},${P.range("J5", "J9")})`, Y[t].devRisk.reduce((a, b) => a + b, 0)], "usd");
+    rowLab(MR.launchRisk, "위험조정 출시 비용", "× 허가심사 도달 확률"); fill(MR.launchRisk, (t, c) => [`-${c}${MR.launch}*${P.abs("J9")}`, Y[t].launchRisk], "usd");
+    rowLab(MR.fcf, "위험조정 현금흐름", "", true); fill(MR.fcf, (t, c) => [`${c}${MR.ccfRisk}+${c}${MR.devRisk}+${c}${MR.launchRisk}`, Y[t].fcf], "usd", true);
+    rowLab(MR.pv, "현재가치", "× 할인계수", true); fill(MR.pv, (t, c) => [`${c}${MR.fcf}*${c}${MR.df}`, Y[t].pv], "usd", true);
+    rowLab(MR.cum, "누적 현재가치"); fill(MR.cum, (t, c, p) => [t === 0 ? `${c}${MR.pv}` : `${p}${MR.cum}+${c}${MR.pv}`, Y[t].cum], "usd");
+    rowLab(MR.unr, "비위험 현금흐름", "상업화 − 개발비 − 출시비"); fill(MR.unr, (t, c) => [`${c}${MR.ccf}-${c}${MR.devTot}-${c}${MR.launch}`, Y[t].unr], "usd");
+    rowLab(MR.unrPV, "비위험 현재가치"); fill(MR.unrPV, (t, c) => [`${c}${MR.unr}*${c}${MR.df}`, Y[t].unrPV], "usd");
+    for (const rg of RG) {
+      const k = ki[rg];
+      rowLab(MR.d[rg], "1년 지연 매출: " + RGK[rg], rg === "US" ? "민감도용. 출시 시점 + 1년" : "");
+      fill(MR.d[rg], (t, c) => [salesF(c, rg, `(${MK.L[rg]}+1)`, MR.lf[rg]), [0, 0, 0][k] + (function () { const y = Y[t]; const Lx = [R.B15, R.B16, R.B17][k] + 1; const peak = reg[rg].peak; if (t + 1 <= Lx) return 0; const a = Math.max(t, Lx); return peak * (t + 1 - a) / (1 + Math.exp(-R.kS * ((a + t + 1) / 2 - Lx - R.mS))) * y["lf" + rg]; })()], "usd");
+    }
+    rowLab(MR.revDelay, "1년 지연 매출 합계"); fill(MR.revDelay, (t, c) => [`SUM(${c}${MR.d.US}:${c}${MR.d.KR})`, Y[t].revDelay], "usd");
+    rowLab(MR.ccfDelay, "1년 지연 상업화 현금흐름", "결손금 미반영"); fill(MR.ccfDelay, (t, c) => [`${c}${MR.revDelay}*${MK.marg}-MAX(0,${c}${MR.revDelay}*${MK.marg})*${IN("tax")}`, Y[t].ccfDelay], "usd");
+    M.width("A", 30); M.width("B", 34); for (let t = 0; t < NY; t++) M.width(2 + t, 10); M.width("C", 11);
+    M.freeze = "C16";
+    const MRg = (row) => MROW(row);
+
+    // =========================================================== rNPV
+    const V = sh["rNPV"]; const vR = {};
+    V.set("A1", "rNPV: 결과와 분해", st.title);
+    V.set("A2", "rNPV는 두 가지 방식으로 계산해 일치 여부를 점검합니다: 연도별 위험조정 현금흐름의 현재가치 합(방식 1)과, 상업화 가치 × LOA − 위험조정 개발비 − 위험조정 출시비(방식 2).", st.note);
+    ["항목", "값", "단위", "산식"].forEach((h, i) => V.set(col(i) + "4", h, st.head));
+    r = 5;
+    const vRow = (k, label, f, v, fmt, note, bold) => { V.set("A" + r, label, bold ? st.bold : {}); V.set("B" + r, F(f, v), Object.assign(fx(fmt), bold ? { font: "bold" } : {})); V.set("C" + r, fmt && fmt.startsWith("usd") ? "$mm" : fmt && fmt.startsWith("pct") ? "%" : "", st.note); V.set("D" + r, note || "", st.noteW); vR[k] = "B" + r; r++; };
+    const B4cost = R.model.reduce((a, p) => a + p.K, 0) + R.model[4].H * R.N8;
+    vRow("N5", "rNPV(방식 1)", `SUM(${MRg(MR.pv)})`, R.rnpv, "usd", "연도별모델 현재가치 합", true);
+    vRow("KRW", "rNPV(원화, 억 원)", `B5*${IN("fx")}/100`, R.rnpvKRW, "krw", "억 원 = $mm × 환율 ÷ 100");
+    vRow("N6", "Unrisked NPV", `SUM(${MRg(MR.unrPV)})`, R.unrisked, "usd", "성공 확률을 곱하지 않은 현재가치 합");
+    vRow("N7", "상업화 현금흐름 현재가치(비위험)", `SUMPRODUCT(${MRg(MR.ccf)},${MRg(MR.df)})`, R.N7, "usd", "");
+    vRow("N8", "출시 전 상업화 비용 현재가치", `SUMPRODUCT(${MRg(MR.launch)},${MRg(MR.df)})`, R.N8, "usd", "");
+    vRow("sumK", "위험조정 개발비 현재가치", PA("sumK"), R.model.reduce((a, p) => a + p.K, 0), "usd", "개발단계 시트 M열 합");
+    vRow("N9", "rNPV(방식 2)", `${PA("LOA")}*B8-B10-${P.abs("J9")}*B9`, R.N9, "usd", "LOA × 상업화 가치 − 위험조정 개발비 − 허가심사 도달 확률 × 출시비", true);
+    vRow("check", "방식 1 − 방식 2", "B5-B11", R.check, "usd3", "0이어야 함");
+    vRow("checkOk", "일치 여부", `IF(ABS(B12)<=0.001,"일치","불일치")`, Math.abs(R.check) <= 0.001 ? "일치" : "불일치", null, "허용 오차 USD 0.001백만");
+    vRow("LOA", "누적 승인확률(LOA)", PA("LOA"), R.LOA, "pct2", "");
+    vRow("appr", "미국 승인 연도", PA("apprYear"), R.apprYear, "y1", "");
+    vRow("peak", "합산 피크매출", K.abs("C" + kR.total), R.peakTotal, "usd", "");
+    vRow("N11", "매출 현재가치(비위험)", `SUMPRODUCT(${MRg(MR.rev)},${MRg(MR.df)})`, R.N11, "usd", "민감도용");
+    vRow("N12", "1년 지연 상업화 현금흐름 현재가치", `SUMPRODUCT(${MRg(MR.ccfDelay)},${MRg(MR.df)})`, R.N12, "usd", "민감도용");
+    vRow("N13", "미국 LOE 이후 위험조정 상업화 가치(전 지역 합산)", `SUMPRODUCT((${MRg(MR.mid)}>=${M.abs("C7")})*${MRg(MR.ccfRisk)},${MRg(MR.df)})`, R.N13, "usd", "미국 LOE 시점 이후 연도의 세 지역 현금흐름 합. EU와 한국 LOE 시점과는 다를 수 있음");
+    vRow("N14", "미국 LOE 이후 가치 비중", `IF(${PA("LOA")}*B8<=0,"",B19/(${PA("LOA")}*B8))`, R.loeShare === null ? "" : R.loeShare, "pct", "40%를 넘으면 LOE 가정 점검 권장");
+    vRow("N15", "이월결손금 절세 효과(비위험 PV)", `SUMPRODUCT(${MRg(MR.taxv)}-${MRg(MR.tax0)},${MRg(MR.df)})`, R.nolPV, "usd", "");
+    vRow("N16", "누적 승인확률(보정 제외)", PA("loaTA"), R.loaTA, "pct2", "모달리티와 바이오마커 보정 제외. 직접 수정한 PoS는 유지");
+    vRow("N17", "rNPV(보정 제외)", `B22*B8-SUMPRODUCT(${P.range("O5", "O9")},${P.range("L5", "L9")})-${P.abs("O9")}*B9`, R.rnpvTA, "usd", "모달리티와 바이오마커 보정 효과를 보이기 위한 비교값. 직접 수정한 PoS는 유지");
+    vRow("sell", "미국 독점 판매 기간(년)", `${M.abs("C7")}-${M.abs("C4")}`, R.sellYears, "yr", "LOE 시점 − 출시 시점");
+    V.width("A", 36); V.width("B", 16); V.width("C", 7); V.width("D", 70);
+    const VA = (k) => V.abs(vR[k]);
+
+    // =========================================================== 민감도
+    const Z = sh["민감도"];
+    Z.set("A1", "민감도: 변수별 하향과 상향 시 rNPV", st.title);
+    Z.set("A2", "앱과 같은 해석식으로 계산합니다(전체 모델을 다시 돌리지 않음). 폭은 입력 시트 민감도 항목.", st.note);
+    Z.set("A4", "기준 rNPV"); Z.set("C4", F(VA("N5"), R.rnpv), fx("usd"));
+    Z.set("A5", "위험조정 비용 현재가치(개발비 + 출시비)"); Z.set("C5", F(`${VA("sumK")}+${P.abs("J9")}*${VA("N8")}`, B4cost), fx("usd"));
+    Z.set("A6", "LOA"); Z.set("C6", F(PA("LOA"), R.LOA), fx("pct2"));
+    ["변수", "하향 값(피크는 변동률)", "상향 값(피크는 변동률)", "하향 rNPV", "상향 rNPV", "하향 변화", "상향 변화", "범위", "정렬 키", "순위"].forEach((h, i) => Z.set(col(i) + "8", h, st.head));
+    const zS = R.sens;
+    const LOAc = "$C$6", B3 = "$C$4", B4 = "$C$5";
+    const N7 = VA("N7"), N8 = VA("N8"), N11 = VA("N11"), N12 = VA("N12"), N15 = VA("N15");
+    const zRows = [];
+    const zRow = (i, name, loV, hiV, fLo, fHi, fmtLH) => {
+      const rr = 9 + i; zRows.push(rr);
+      Z.set("A" + rr, name);
+      Z.set("B" + rr, loV, typeof loV === "object" ? fx(fmtLH) : { fmt: fmtLH, align: "right" }); Z.set("C" + rr, hiV, typeof hiV === "object" ? fx(fmtLH) : { fmt: fmtLH, align: "right" });
+      Z.set("D" + rr, F(fLo, zS[i].vLo), fx("usd")); Z.set("E" + rr, F(fHi, zS[i].vHi), fx("usd"));
+      Z.set("F" + rr, F(`D${rr}-${B3}`, zS[i].dLo), fx("usd")); Z.set("G" + rr, F(`E${rr}-${B3}`, zS[i].dHi), fx("usd"));
+      Z.set("H" + rr, F(`MAX(D${rr},E${rr})-MIN(D${rr},E${rr})`, zS[i].range), fx("usd"));
+      Z.set("I" + rr, F(`H${rr}+${13 + i}/1000000`, zS[i].key), fx("f4"));
+    };
+    const sP = IN("sPeak"), sD = IN("sDisc"), sM = IN("sMargin"), sQ = IN("sPos"), disc = AF("disc"), tax = IN("tax");
+    zRow(0, "피크매출", F(`-${sP}`, -S.sens.peak), F(sP, S.sens.peak), `${LOAc}*(${N7}-${N15})*(1-${sP})+${LOAc}*${N15}-${B4}`, `${LOAc}*(${N7}-${N15})*(1+${sP})+${LOAc}*${N15}-${B4}`, "pct");
+    const discAt = (x) => `SUMPRODUCT(${MRg(MR.fcf)},(1+${x})^(-${MRg(MR.mid)}))`;
+    zRow(1, "할인율", F(`${disc}-${sD}`, R.disc - S.sens.disc), F(`${disc}+${sD}`, R.disc + S.sens.disc), discAt(`(${disc}-${sD})`), discAt(`(${disc}+${sD})`), "pct");
+    const mUp = `(${M.abs("C12")}+${sM})`, mDn = `(${M.abs("C12")}-${sM})`;
+    zRow(2, "매출원가 + 판관비율", F(`${IN("cogs")}+${IN("sga")}-${sM}`, S.cogs + S.sga - S.sens.margin), F(`${IN("cogs")}+${IN("sga")}+${sM}`, S.cogs + S.sga + S.sens.margin),
+      `${LOAc}*${N11}*${mUp}*(1-IF(${mUp}>0,${tax},0))+${LOAc}*${N15}-${B4}`, `${LOAc}*${N11}*${mDn}*(1-IF(${mDn}>0,${tax},0))+${LOAc}*${N15}-${B4}`, "pct");
+    for (let j = 1; j <= 5; j++) {
+      const pr = 4 + j, posC = P.abs("D" + pr), incC = P.abs("C" + pr);
+      const upto = j === 1 ? P.abs("M5") : `SUM(${P.range("M5", "M" + pr)})`;
+      const later = j < 5 ? `SUM(${P.range("M" + (pr + 1), "M9")})` : "0";
+      const lo = `MAX(0.01,${posC}-${sQ})`, hi = `MIN(0.99,${posC}+${sQ})`;
+      const f = (bound) => { const fxx = `(${bound}/${posC})`; const lw = j < 5 ? fxx : "1"; return `IF(${incC}=0,${B3},IF(NOT(${posC}>0),${B3},${fxx}*${LOAc}*${N7}-${upto}-${fxx}*${later}-${lw}*${P.abs("J9")}*${N8}))`; };
+      const m = R.model[j - 1];
+      zRow(1 + 1 + j, "PoS: " + PH[j - 1], F(`IF(${incC}=0,"해당없음",${lo})`, m.inc === 0 ? "해당없음" : Math.max(0.01, m.D - S.sens.pos)), F(`IF(${incC}=0,"해당없음",${hi})`, m.inc === 0 ? "해당없음" : Math.min(0.99, m.D + S.sens.pos)), f(lo), f(hi), "pct");
+    }
+    zRow(8, "출시 1년 지연", "1년 지연", "기준", `${LOAc}*(${N12}+${N15})-${B4}`, B3, null);
+    const keyR = `$I$9:$I$${9 + zS.length - 1}`;
+    zRows.forEach((rr, i) => Z.set("J" + rr, F(`RANK(I${rr},${keyR})`, R.sensSorted.indexOf(zS[i]) + 1), fx("int")));
+    Z.set("A" + (zRows[zRows.length - 1] + 2), "순위 1이 rNPV에 가장 큰 영향을 주는 변수. PoS 하향과 상향 값은 해당 단계 PoS ± 변동폭(1%~99%로 제한). 지나간 단계는 해당없음.", st.note);
+    Z.width("A", 26); for (let c = 1; c < 10; c++) Z.width(c, 12);
+
+    // =========================================================== 기술이전
+    const T = sh["기술이전"]; const lic = R.lic;
+    T.set("A1", "기술이전: 라이선서(기술 수출 회사) 관점의 딜 가치", st.title);
+    T.set("A2", "모든 지급은 해당 시점 도달 확률을 곱하고 할인합니다. 유럽 출시 마일스톤은 LOA × EU 급여 가용률, 판매 마일스톤과 로열티는 LOA를 곱합니다.", st.note);
+    T.set("A4", "개발 마일스톤", st.sub);
+    ["이벤트", "금액($mm)", "단계 번호", "포함", "시점(t)", "도달 확률", "위험조정 PV($mm)"].forEach((h, i) => T.set(col(i) + "5", h, st.head));
+    const msT = [P.abs("H6"), P.abs("H7"), P.abs("H8"), P.abs("H9"), PA("tAppr"), M.abs("C5")];
+    const msP = [P.abs("J6"), P.abs("J7"), P.abs("J8"), P.abs("J9"), PA("LOA"), `${PA("LOA")}*${KK("avail", "EU")}`];
+    lic.ms.forEach((x, i) => {
+      const rr = 6 + i;
+      T.set("A" + rr, x.name); T.set("B" + rr, F(IN("ms" + i), x.amt), fx("usd")); T.set("C" + rr, x.stageNo, { align: "center" });
+      T.set("D" + rr, F(`IF(C${rr}>${stg},1,0)`, x.inc), fx("int")); T.set("E" + rr, F(msT[i], x.t), fx("yr")); T.set("F" + rr, F(msP[i], x.p), fx("pct"));
+      T.set("G" + rr, F(`B${rr}*F${rr}*D${rr}*(1+${disc})^(-E${rr})`, x.pv), fx("usd"));
+    });
+    T.set("A12", "개발 마일스톤 합계", st.bold); T.set("G12", F("SUM(G6:G11)", lic.msPV), Object.assign(fx("usd"), { font: "bold" }));
+    // 연도별 표 (행 위치)
+    const LT = { year: 33, rev: 34, fr: { US: 35, EU: 36, KR: 37 }, base: 38, roy: 39, sm0: 40 };
+    const LROW = (row) => T.range(YC(0) + row, YL + row);
+    T.set("A14", "판매 마일스톤", st.sub);
+    ["기준 연매출($mm)", "금액($mm)", "첫 지급 연도", "위험조정 PV($mm)"].forEach((h, i) => T.set(col(1 + i) + "15", h, st.head)); T.set("A15", "구분", st.head);
+    lic.sm.forEach((x, i) => {
+      const rr = 16 + i;
+      T.set("A" + rr, "판매 마일스톤 " + (i + 1)); T.set("B" + rr, F(IN("smTh" + i), x.th), fx("usd")); T.set("C" + rr, F(IN("smAmt" + i), x.amt), fx("usd"));
+      T.set("D" + rr, F(`IF(SUM(${LROW(LT.sm0 + i)})>0,SUMPRODUCT((${LROW(LT.sm0 + i)}>0)*${LROW(LT.year)}),"미달성")`, x.firstYear), fx("year"));
+      T.set("E" + rr, F(`SUMPRODUCT(${LROW(LT.sm0 + i)},${MRg(MR.df)})*${PA("LOA")}`, x.pv), fx("usd"));
+    });
+    T.set("A19", "판매 마일스톤 합계", st.bold); T.set("E19", F("SUM(E16:E18)", lic.smPV), Object.assign(fx("usd"), { font: "bold" }));
+    T.set("A21", "로열티와 딜 가치", st.sub);
+    const tRow = (rr, label, f, v, fmt, note, bold) => { T.set("A" + rr, label, bold ? st.bold : {}); T.set("B" + rr, F(f, v), Object.assign(fx(fmt), bold ? { font: "bold" } : {})); T.set("C" + rr, note || "", st.note); };
+    tRow(22, "로열티 위험조정 PV", `SUMPRODUCT(${LROW(LT.roy)},${MRg(MR.df)})*${PA("LOA")}`, lic.royPV, "usd", "구간 로열티 × LOA × 할인계수");
+    tRow(23, "선급금", IN("upfront"), S.lic.upfront, "usd", "");
+    tRow(24, "세전 딜 가치", "B23+G12+E19+B22", lic.pre, "usd", "선급금 + 개발 마일스톤 + 판매 마일스톤 + 로열티", true);
+    tRow(25, "원개발자 배분", `-B24*${IN("academic")}`, lic.acad, "usd", "");
+    tRow(26, "법인세", `-(B24+B25)*${tax}`, lic.tax, "usd", "");
+    tRow(27, "세후 라이선서 가치", "B24+B25+B26", lic.value, "usd", "", true);
+    tRow(28, "세후 라이선서 가치(원화)", `B27*${IN("fx")}/100`, lic.valueKRW, "krw", "억 원");
+    tRow(29, "자산 rNPV 대비 비율", `IF(${VA("N5")}<=0,"",B27/${VA("N5")})`, lic.ratio === null ? "" : lic.ratio, "pct", "");
+    tRow(30, "총 계약 규모(Biobucks)", `B23+SUMPRODUCT(B6:B11,D6:D11)+SUM(C16:C18)`, lic.bioBucks, "usd", "남은 개발 마일스톤 + 판매 마일스톤 + 선급금");
+    tRow(31, "선급금 비중", "IF(B30=0,0,B23/B30)", lic.upfrontShare, "pct", "");
+    // 시장 벤치마크 (오른쪽)
+    T.set("I4", "단계별 시장 벤치마크(내보낼 때 단계: " + lic.bench.stageName + ")", st.sub);
+    const bRows = [["로열티 하단", lic.bench.royLo, "pct"], ["로열티 상단", lic.bench.royHi, "pct"], ["선급금 비중 하단", lic.bench.upLo, "pct"], ["선급금 비중 상단", lic.bench.upHi, "pct"], ["선급금 중앙값($mm)", lic.bench.upMed, "usd"]];
+    bRows.forEach(([n, v, f], i) => { T.set("I" + (5 + i), n); T.set("J" + (5 + i), v, bm(f)); });
+    T.set("I10", "출처 11, 12. 업체 집계값", st.note);
+    const dealNote = (D.deal[PH.indexOf(S.stage)] || [])[6]; if (dealNote) T.set("I11", "비고: " + dealNote, st.note);
+    T.set("I13", "실효 로열티율(피크매출 기준)"); T.set("J13", F(`IF(${K.abs("C" + kR.total)}=0,0,(${IN("tRate0")}*MIN(${K.abs("C" + kR.total)},${IN("tCap0")})+${IN("tRate1")}*MAX(0,MIN(${K.abs("C" + kR.total)},${IN("tCap1")})-${IN("tCap0")})+${IN("tRate2")}*MAX(0,${K.abs("C" + kR.total)}-${IN("tCap1")}))/${K.abs("C" + kR.total)})`, lic.effRoy), fx("pct2"));
+    // 연도별
+    T.set("A32", "연도별 로열티와 판매 마일스톤", st.sub);
+    T.set("A" + LT.year, "연도", st.headL); T.set("B" + LT.year, "설명", st.headL);
+    const lfill = (rr, label, note, fn, fmt) => { T.set("A" + rr, label); T.set("B" + rr, note || "", st.note); for (let t = 0; t < NY; t++) { const c = YC(t), [f, v] = fn(t, c, t ? YC(t - 1) : null); T.set(c + rr, F(f, v), fx(fmt)); } };
+    for (let t = 0; t < NY; t++) T.set(YC(t) + LT.year, F(M.abs(YC(t) + MR.year), Y[t].year), Object.assign(fx("year"), { font: "head", fill: "head", align: "center" }));
+    lfill(LT.rev, "매출 합계", "", (t, c) => [M.abs(c + MR.rev), Y[t].rev], "usd");
+    const royEndF = (rg) => `IF(${IN("royEnd")}="",${KK("loe", rg)},${IN("royEnd")})`;
+    for (const rg of RG) lfill(LT.fr[rg], "로열티 대상 비율: " + RGK[rg], rg === "US" ? "종료 연도는 일할" : "", (t, c) => [`MIN(1,MAX(0,${royEndF(rg)}-${c}${LT.year}))`, Math.min(1, Math.max(0, lic.royEndRegion[rg] - Y[t].year))], "pct");
+    lfill(LT.base, "로열티 대상 매출", "", (t, c) => [`${M.abs(c + MR.s.US)}*${c}${LT.fr.US}+${M.abs(c + MR.s.EU)}*${c}${LT.fr.EU}+${M.abs(c + MR.s.KR)}*${c}${LT.fr.KR}`, lic.years[t].royBase], "usd");
+    const tierF = (x) => `${IN("tRate0")}*MIN(${x},${IN("tCap0")})+${IN("tRate1")}*MAX(0,MIN(${x},${IN("tCap1")})-${IN("tCap0")})+${IN("tRate2")}*MAX(0,${x}-${IN("tCap1")})`;
+    lfill(LT.roy, "로열티", "구간 요율", (t, c) => [tierF(`${c}${LT.base}`), lic.years[t].roy], "usd");
+    for (let i = 0; i < 3; i++) lfill(LT.sm0 + i, "판매 마일스톤 " + (i + 1) + " 지급", i === 0 ? "연매출이 처음 기준을 넘는 해" : "", (t, c, p) => [`IF(AND(${c}${LT.rev}>=$B$${16 + i},${t === 0 ? "0" : p + LT.rev}<$B$${16 + i}),$C$${16 + i},0)`, (Y[t].rev >= S.lic.sms[i][0] && (t === 0 ? 0 : Y[t - 1].rev) < S.lic.sms[i][0]) ? S.lic.sms[i][1] : 0], "usd");
+    T.width("A", 26); T.width("B", 14); for (let c = 2; c < 2 + NY; c++) T.width(c, 11); T.width("I", 28);
+
+    // =========================================================== 요약
+    const Q = sh["요약"];
+    Q.set("A1", "신약 가치평가 (rNPV) 결과 요약", st.title);
+    Q.set("A2", `${S.name || ""}  |  내보낸 날짜 ${meta.dateStr || ""}  |  앱 판 ${meta.appVer || ""}`, st.note);
+    const band = (rr, label, f, v, fmt) => { Q.set("A" + rr, label, { font: "bandk", fill: "band" }); Q.set("B" + rr, "", { fill: "band" }); Q.set("C" + rr, F(f, v), { font: "bandv", fill: "band", fmt }); Q.set("D" + rr, "", { fill: "band" }); };
+    band(4, "rNPV(USD 백만)", VA("N5"), R.rnpv, "usd");
+    band(5, "rNPV(억 원)", VA("KRW"), R.rnpvKRW, "krw");
+    const qRow = (rr, label, f, v, fmt, note) => { Q.set("A" + rr, label); Q.set("C" + rr, F(f, v), fx(fmt)); Q.set("D" + rr, note || "", st.note); };
+    Q.set("A7", "자산 개요", st.sub);
+    const qText = (rr, label, val) => { Q.set("A" + rr, label); Q.set("C" + rr, val); };
+    qText(8, "적응증", S.indication); qText(9, "모달리티", S.modality); Q.set("A10", "현재 개발 단계"); Q.set("C10", F(`${IN("stageName")}&", 진행률 "&TEXT(${IN("progress")},"0%")`, `${S.stage}, 진행률 ${Math.round(S.progress * 100)}%`), { font: "link" });
+    Q.set("A11", "치료 차수, 바이오마커"); Q.set("C11", F(`${IN("line")}&", "&${IN("biomarker")}`, `${S.line}, ${S.biomarker}`), { font: "link" });
+    Q.set("A13", "핵심 결과", st.sub);
+    qRow(14, "Unrisked NPV($mm)", VA("N6"), R.unrisked, "usd", "성공 확률 미반영");
+    qRow(15, "누적 승인확률(LOA)", PA("LOA"), R.LOA, "pct2", "현재 단계에서 미국 승인까지");
+    qRow(16, "미국 승인 연도", PA("apprYear"), R.apprYear, "y1", "");
+    qRow(17, "할인율", AF("disc"), R.disc, "pct", S.discBasis);
+    qRow(18, "피크매출: 미국($mm)", KK("peak", "US"), reg.US.peak, "usd", "");
+    qRow(19, "피크매출: EU($mm)", KK("peak", "EU"), reg.EU.peak, "usd", "");
+    qRow(20, "피크매출: 한국($mm)", KK("peak", "KR"), reg.KR.peak, "usd", "");
+    qRow(21, "피크매출 합계($mm)", K.abs("C" + kR.total), R.peakTotal, "usd", "");
+    qRow(22, "미국 LOE 연도", KK("loe", "US"), reg.US.loe, "y1", "");
+    qRow(23, "rNPV(보정 제외, $mm)", VA("N17"), R.rnpvTA, "usd", "모달리티와 바이오마커 보정 제외 비교값, 직접 수정한 PoS는 유지");
+    qRow(24, "기술이전 시 세후 라이선서 가치($mm)", T.abs("B27"), lic.value, "usd", "기술이전 시트 조건 기준");
+    qRow(25, "모델 검증(두 계산 방식)", VA("checkOk"), Math.abs(R.check) <= 0.001 ? "일치" : "불일치", null, "rNPV 시트");
+    Q.set("A27", "점검 메시지(내보낼 때 앱 기준)", st.sub);
+    const warns = (R.warnings || []).map((w) => w.replace("(N열)", "(가정 시트 값의 성격 열)"));
+    let qr = 28;
+    if (!warns.length) { Q.set("A" + qr, "없음", st.note); qr++; }
+    warns.forEach((w) => { Q.set("A" + qr, w, w.startsWith("⚠") ? { font: "warn" } : st.note); qr++; });
+    qr++;
+    Q.set("A" + qr, "이용 시 유의사항", st.sub); qr++;
+    ["이 파일은 rNPV 계산기 앱이 내보낸 것으로, 모든 계산 셀은 입력 시트와 가정 시트를 참조하는 수식입니다.",
+      "파란 글씨와 노란 바탕 셀(입력 시트, 가정 시트 E열, 피크매출 시트 직접 수정 열)을 바꾸면 rNPV까지 다시 계산됩니다.",
+      "적응증, 치료영역, 모달리티처럼 벤치마크 조회 키가 되는 항목은 앱에서 바꾼 뒤 다시 내보내야 합니다.",
+      "벤치마크 값은 공개 통계와 업계 집계에 근거한 일반값입니다. 자산 고유 자료가 있으면 직접 수정 칸으로 대체하고 근거를 남기십시오.",
+      "검증 시트는 내보낼 때의 앱 계산값과 대조합니다. 엑셀에서 입력을 바꾸면 불일치로 표시되는 것이 정상입니다."].forEach((t) => { Q.set("A" + qr, t, st.note); qr++; });
+    Q.width("A", 36); Q.width("B", 2); Q.width("C", 26); Q.width("D", 50);
+
+    // =========================================================== 계산방법
+    const C = sh["계산방법"];
+    C.set("A1", "계산방법: 시트별 계산 단계", st.title);
+    ["순서", "단계", "계산 내용", "셀 위치"].forEach((h, i) => C.set(col(i) + "3", h, st.head));
+    const steps = [
+      ["1", "PoS", "단계별 PoS = min(99%, 치료영역 PoS × max(모달리티 계수, 바이오마커 계수)). 전임상과 허가심사는 보정하지 않음. 직접 수정값이 있으면 그 값을 씀.", "가정!D, F열 (PoS 행)"],
+      ["2", "잔여 기간과 비용", "지나간 단계는 0, 현재 단계는 기간 × (1 − 진행률), 이후 단계는 전체 기간. 비용도 같은 방식이며 비용 = ERG 단계 평균 비용 × 개발비 배수.", "개발단계!G, K열"],
+      ["3", "도달 확률과 LOA", "현재 단계 도달 확률 1, 다음 단계 = 앞 단계 도달 확률 × 앞 단계 PoS. LOA = 허가심사 도달 확률 × 허가심사 PoS. 미국 승인 시점 = 허가심사 종료 시점.", "개발단계!J열, C11:C13"],
+      ["4", "대상 환자", "대상 환자 = 환자 풀 × (세팅 비율 + 재발 가산) × 바이오마커 양성률 × 차수 도달률 × 급여 가용률.", `피크매출!C${kR.target}:K${kR.target}`],
+      ["5", "점유율", "피크 점유율 = min(90%, 진입 순서 점유율 × 차별화 계수) × 계열 점유율. 진입 순서 점유율은 1/√순서 경험식을 제품 수로 정규화한 표에서 찾음.", `가정!D${aR.entry}:F${aR.share}, 진입 순서 표`],
+      ["6", "피크매출", "피크매출 = 대상 환자 × 치료율 × 점유율 × 연간 치료기간 × 연간 약가 × (1 − GTN) ÷ 100만. EU와 한국 약가 = 미국 약가 × 지역 약가 비율.", `피크매출!C${kR.peak}:K${kR.peak}`],
+      ["7", "LOE 연도", "LOE = max(물질특허 만료 + 특허연장, 승인 연도 + 독점 기간). 특허연장 = min(연장 상한, max(0, 승인 연도 + 허가 후 잔존 상한 − 특허 만료)). 독점 기간은 LOE 유형(저분자, 바이오)과 희귀의약품 여부로 정하고, EU는 승인 연도가 신규 패키지 시작 연도 이후면 신규 규칙을 씀. 승인 연도는 기준연도 + 승인 시점이라 소수점(연중 시점)으로 표시됨.", `피크매출!C${kR.loe}:K${kR.loe}, 가정!독점 규칙 표`],
+      ["8", "출시와 매출 곡선", "출시 시점 = 승인 시점 + 지역별 출시 지연. 연도 t 매출 = 피크 × 판매 일할 비율 ÷ (1 + exp(−k × (그해 판매 구간의 중앙 시점 − 출시 − m))) × LOE 잔존 계수. 출시 연도에는 판매 구간이 출시 시점부터 연말까지이고, 이후 연도는 연중 시점. k = 6.089 ÷ 피크 도달기간, m = 0.63915 × 피크 도달기간(출시 시점 약 2%, 피크 도달기간에 약 90%).", `연도별모델!C4:C11, ${MR.lf.US}~${MR.rev}행`],
+      ["9", "LOE 이후 잠식", "LOE 후 1년차, 2년차는 각 잔존율, 3년차 이후는 3년차 잔존율 × (1 − 감소율)^INT(연중 시점 − LOE 시점 − 2).", `연도별모델!${MR.lf.US}~${MR.lf.KR}행`],
+      ["10", "개발비 배분", "단계별 잔여 비용을 단계 시작부터 종료까지 시간 비례로 연도에 배분. 출시 전 상업화 비용은 미국 출시 전 3년에 균등 배분하며, 출시까지 3년 미만이면 기준일 이전 몫은 이미 지출된 것으로 보고 제외.", `연도별모델!${MR.dev0}~${MR.launch}행`],
+      ["11", "세금과 이월결손금", "과세표준 = 영업이익 − (반영 시) 개발비와 출시비. 법인세 = max(0, 과세표준 − 기초 결손금) × 세율. 기초 결손금 = max(0, 전년 기초 − 전년 과세표준).", "연도별모델!38~42행"],
+      ["12", "위험조정 현금흐름", "상업화 현금흐름 × LOA − Σ(단계 개발비 × 단계 도달 확률) − 출시비 × 허가심사 도달 확률.", "연도별모델!43~46행"],
+      ["13", "할인과 rNPV", "현재가치 = 위험조정 현금흐름 × (1 + 할인율)^−(t + 0.5). rNPV = 35년 현재가치 합. 분해식(방식 2)과 일치해야 함.", "rNPV!B5, B11, B12"],
+      ["14", "민감도", "피크매출과 비용률은 상업화 가치에 비례 조정, 할인율은 위험조정 현금흐름을 다른 할인율로 재할인, PoS는 해당 단계 이후 가치를 비례 조정, 출시 지연은 매출 곡선을 1년 늦춘 현금흐름 사용. 피크매출, 비용률, 출시 지연 경우에는 이월결손금 절세 효과(rNPV 시트)를 기준값으로 고정.", "민감도!D:E"],
+      ["15", "기술이전", "개발 마일스톤 PV = 금액 × 도달 확률 × 할인계수(이벤트 시점). 유럽 출시 마일스톤의 확률은 LOA × EU 급여 가용률. 판매 마일스톤은 연매출이 처음 기준을 넘는 해 지급, 로열티는 구간 요율을 지역별 로열티 대상 매출에 적용, 둘 다 × LOA × 할인계수.", "기술이전 시트"],
+    ];
+    steps.forEach((s, i) => { const rr = 4 + i; s.forEach((v, j) => C.set(col(j) + rr, v, j === 2 ? { wrap: true } : j === 0 ? { align: "center" } : st.labW)); C.height(rr, 48); });
+    C.width("A", 6); C.width("B", 18); C.width("C", 100); C.width("D", 30);
+
+    // =========================================================== 출처
+    const U = sh["출처"];
+    U.set("A1", "출처: 벤치마크 근거 목록", st.title);
+    ["번호", "자료", "URL", "사용 항목"].forEach((h, i) => U.set(col(i) + "3", h, st.head));
+    r = 4;
+    D.sources.slice().sort((a, b) => +a[0] - +b[0]).forEach((s) => { U.set("A" + r, +s[0], { align: "center" }); U.set("B" + r, s[1], st.labW); U.set("C" + r, s[2] || "", st.note); U.set("D" + r, s[3] || "", st.labW); r++; });
+    r++;
+    U.set("A" + r, "이 시나리오에 쓰인 자료 비고", st.sub); r++;
+    const notes = [["적응증 역학(" + S.indication + ")", EP[20]], ["재발 가산", EP[25]], ["바이오마커(" + S.biomarker + ")", typeof BM[5] === "string" ? BM[5] : ""],
+      ["치료영역 비고(" + S.ta + ")", TA[18]], ["LOE 잠식(" + R.com.loeType + ")", LOE[5]], ["EU 출시 지연", D.lagNote[1]], ["한국 출시 지연", D.lagNote[2]],
+      ["할인율(" + discRow[0] + ")", String(discRow[3] || "").replace(/\n/g, " ")]].concat(D.loeRules.map((x) => ["독점 규칙: " + x[0], x[6]]));
+    notes.forEach(([a, b]) => { if (!b) return; U.set("A" + r, a, st.labW); U.merge("A" + r, "A" + r); U.set("B" + r, b, st.labW); r++; });
+    U.width("A", 26); U.width("B", 80); U.width("C", 40); U.width("D", 46);
+
+    // =========================================================== 검증
+    const W = sh["검증"];
+    W.set("A1", "검증: 엑셀 수식 결과와 앱 계산값 대조", st.title);
+    W.set("A2", "앱 계산값은 내보낼 때 고정된 값입니다. 엑셀에서 입력을 바꾸면 불일치가 나오는 것이 정상입니다. 허용 오차 0.001.", st.note);
+    ["항목", "엑셀 수식 결과", "앱 계산값", "차이", "판정"].forEach((h, i) => W.set(col(i) + "4", h, st.head));
+    r = 5;
+    const wRow = (label, f, v, fmt) => { W.set("A" + r, label); W.set("B" + r, F(f, v), fx(fmt)); W.set("C" + r, v, bm(fmt)); W.set("D" + r, F(`ABS(B${r}-C${r})`, 0), fx("usd3")); W.set("E" + r, F(`IF(D${r}<=0.001,"일치","불일치")`, "일치"), { align: "center" }); r++; };
+    wRow("rNPV($mm)", VA("N5"), R.rnpv, "usd");
+    wRow("rNPV 분해식($mm)", VA("N9"), R.N9, "usd");
+    wRow("Unrisked NPV($mm)", VA("N6"), R.unrisked, "usd");
+    wRow("상업화 가치 PV($mm)", VA("N7"), R.N7, "usd");
+    wRow("LOA", PA("LOA"), R.LOA, "pct2");
+    wRow("미국 승인 시점(t)", PA("tAppr"), R.tAppr, "yr");
+    for (const rg of RG) wRow("피크매출: " + RGK[rg], KK("peak", rg), reg[rg].peak, "usd");
+    for (const rg of RG) wRow("LOE 연도: " + RGK[rg], KK("loe", rg), reg[rg].loe, "y1");
+    wRow("피크 점유율", AF("share"), R.com.share, "pct");
+    wRow("이월결손금 절세 효과($mm)", VA("N15"), R.nolPV, "usd");
+    wRow("rNPV(보정 제외)", VA("N17"), R.rnpvTA, "usd");
+    zS.forEach((x, i) => { wRow("민감도 하향: " + x.name, Z.abs("D" + (9 + i)), x.vLo, "usd"); wRow("민감도 상향: " + x.name, Z.abs("E" + (9 + i)), x.vHi, "usd"); });
+    wRow("기술이전 세후 가치($mm)", T.abs("B27"), lic.value, "usd");
+    wRow("개발 마일스톤 PV", T.abs("G12"), lic.msPV, "usd");
+    wRow("판매 마일스톤 PV", T.abs("E19"), lic.smPV, "usd");
+    wRow("로열티 PV", T.abs("B22"), lic.royPV, "usd");
+    r++;
+    W.set("A" + r, "전체 판정", st.bold); W.set("E" + r, F(`IF(COUNTIF(E5:E${r - 2},"불일치")=0,"모두 일치","불일치 있음")`, "모두 일치"), { font: "ok", align: "center" });
+    W.width("A", 34); W.width("B", 16); W.width("C", 16); W.width("D", 12); W.width("E", 12);
+
+    for (const s of bk.sheets) s.fit = !["연도별모델", "기술이전"].includes(s.name);
+    for (const s of bk.sheets) s.tab = ({ 요약: "FF26215C", 입력: "FF0000FF", 가정: "FF0000FF", 검증: "FF00803C" })[s.name] || null;
+    return bk.build({ title: (S.name || "rNPV") + " rNPV", creator: "rNPV 계산기", date: meta.date, noCache: meta.noCache });
+  }
+
+  function fileName(S, dateStr) { return ((S.name || "rNPV").replace(/[\\/:*?"<>|]/g, "").trim() || "rNPV") + "_rNPV_" + dateStr + ".xlsx"; }
+  const api = { build, fileName };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.RNPV_XLSX = api;
+})(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>
 "use strict";
@@ -1854,12 +2677,19 @@ function drawTornado(host) {
 
 // ---------------------------------------------------------------- files
 let downloads = null;
-async function saveFile(name, text) {
+async function saveFile(name, text, mime = "application/json") {
   try {
     if (!downloads && window.claude && claude.use) downloads = await claude.use("downloads");
-    if (!downloads) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return; }
+    if (!downloads) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return; }
     await downloads.save({ filename: name, data: text });
   } catch (e) { if (e && e.code !== "declined") toast("내려받지 못했습니다."); }
+}
+function localDate() { const d = new Date(), p = (x) => String(x).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+function exportXlsx() {
+  if (!R) return;
+  let bytes;
+  try { const ds = localDate(); bytes = RNPV_XLSX.build(S, D, R, { dateStr: ds, appVer: APP_VER, date: new Date() }); saveFile(RNPV_XLSX.fileName(S, ds), bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); }
+  catch (e) { console.error(e); toast("엑셀 파일을 만들지 못했습니다."); }
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2600); }
 
@@ -1871,7 +2701,7 @@ function setView(v, quiet) {
 }
 let draftT = null;
 function persistDraft() { clearTimeout(draftT); draftT = setTimeout(() => { try { localStorage.setItem("rnpv_draft", JSON.stringify(S)); } catch (e) {} }, 400); }
-const APP_VER = "2026.10.17";
+const APP_VER = "2026.12.13";
 function buildFooter() {
   $("#refinfo").innerHTML = `<h2>참고 정보</h2>
   <div class="ref-grid">
@@ -1927,6 +2757,7 @@ function openMoreMenu() {
   if (MENU.anchor === btn) { closeMenu(); return; }
   openMenu(btn, [
     { label: `저장한 시나리오${store.list.length ? " (" + store.list.length + ")" : ""}`, pick: openScenarios },
+    { label: "제출용 엑셀 내보내기", pick: exportXlsx },
     { label: "시나리오 JSON 내보내기", pick: () => saveFile(slug(S.name || "rnpv") + "_scenario.json", JSON.stringify({ app: "rnpv-calculator", version: 1, scenario: S }, null, 2)) },
     { label: "JSON 파일 불러오기", pick: () => $("#fileImport").click() },
     { label: "기본값(예시)으로 되돌리기", danger: true, pick: confirmReset },
@@ -1955,6 +2786,7 @@ function boot(hot) {
   syncForm(); runNow();
   $("#projName").addEventListener("input", (e) => { S.name = e.target.value; persistDraft(); });
   $("#btnSave").onclick = saveScenario;
+  $("#btnXlsx").onclick = exportXlsx;
   $("#btnMore").onclick = openMoreMenu;
   $("#fileImport").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
