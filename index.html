@@ -1074,7 +1074,8 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     meta = meta || {};
     const bk = new Book();
     const sh = {};
-    for (const n of ["요약", "입력", "가정", "개발단계", "피크매출", "연도별모델", "rNPV", "민감도", "기술이전", "계산방법", "출처", "검증"]) sh[n] = bk.sheet(n);
+    for (const n of meta.preSheets || []) sh[n] = bk.sheet(n);
+    for (const n of ["요약", "입력", "가정", "개발단계", "피크매출", "연도별모델", "rNPV", "민감도", "기술이전", "계산방법", "출처", "검증"]) sh[n] = bk.sheet((meta.rename && meta.rename[n]) || n);
     const st = {
       title: { font: "title" }, sub: { font: "sub" }, note: { font: "note", wrap: false }, noteW: { font: "note", wrap: true },
       head: { font: "head", fill: "head", align: "center", valign: "center", wrap: true }, headL: { font: "head", fill: "head", valign: "center", wrap: true },
@@ -1108,8 +1109,11 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     let r = 5;
     const inRow = (key, grp, label, val, unit, where, desc, fmt) => {
       I.set("A" + r, grp, st.lab); I.set("B" + r, label, st.lab);
+      const lk = meta.inLink && meta.inLink[key];
+      if (lk) { where = lk.where || (lk.f ? "연결 수식" : where); desc = lk.desc || desc; }
       const editable = where === "엑셀에서 변경 가능";
-      I.set("C" + r, val === null || val === undefined ? "" : val, editable ? inp(fmt) : { fmt, fill: "na" });
+      if (lk && lk.f) I.set("C" + r, F(lk.f, val), { fmt });
+      else I.set("C" + r, val === null || val === undefined ? "" : val, editable ? inp(fmt) : { fmt, fill: "na" });
       I.set("D" + r, unit || "", st.note); I.set("E" + r, where, editable ? { font: "input" } : st.note); I.set("F" + r, desc || "", st.note);
       iR[key] = "C" + r; r++;
     };
@@ -1697,13 +1701,16 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     wRow("개발 마일스톤 PV", T.abs("G12"), lic.msPV, "usd");
     wRow("판매 마일스톤 PV", T.abs("E19"), lic.smPV, "usd");
     wRow("로열티 PV", T.abs("B22"), lic.royPV, "usd");
+    if (meta.hook) meta.hook({ bk, sh, st, F, fx, bm, inp, IN, VA, PA, AF, KK, T, M, MR, MRg, YC, NY, col, wRow, W, I, iR, K, kR });
     r++;
     W.set("A" + r, "전체 판정", st.bold); W.set("E" + r, F(`IF(COUNTIF(E5:E${r - 2},"불일치")=0,"모두 일치","불일치 있음")`, "모두 일치"), { font: "ok", align: "center" });
     W.width("A", 34); W.width("B", 16); W.width("C", 16); W.width("D", 12); W.width("E", 12);
 
     for (const s of bk.sheets) s.fit = !["연도별모델", "기술이전"].includes(s.name);
     for (const s of bk.sheets) s.tab = ({ 요약: "FF26215C", 입력: "FF0000FF", 가정: "FF0000FF", 검증: "FF00803C" })[s.name] || null;
-    return bk.build({ title: (S.name || "rNPV") + " rNPV", creator: "rNPV 계산기", date: meta.date, noCache: meta.noCache });
+    if (meta.tabs) for (const s of bk.sheets) if (meta.tabs[s.name]) s.tab = meta.tabs[s.name];
+    if (meta.noFit) for (const s of bk.sheets) if (meta.noFit.includes(s.name)) s.fit = false;
+    return bk.build({ title: meta.bookTitle || (S.name || "rNPV") + " rNPV", creator: meta.creator || "rNPV 계산기", date: meta.date, noCache: meta.noCache });
   }
 
   function fileName(S, dateStr) { return ((S.name || "rNPV").replace(/[\\/:*?"<>|]/g, "").trim() || "rNPV") + "_rNPV_" + dateStr + ".xlsx"; }
@@ -2739,7 +2746,7 @@ function setView(v, quiet) {
 }
 let draftT = null;
 function persistDraft() { clearTimeout(draftT); draftT = setTimeout(() => { try { localStorage.setItem("rnpv_draft", JSON.stringify(S)); } catch (e) {} }, 400); }
-const APP_VER = "2026.12.13";
+const APP_VER = "2026.12.13b";
 function buildFooter() {
   $("#refinfo").innerHTML = `<h2>참고 정보</h2>
   <div class="ref-grid">
@@ -2815,7 +2822,9 @@ function fitTopbar() {
   if (two !== was) syncTabs(false);
 }
 // ---------------------------------------------------------------- 단계형 입력 (질문에 순서대로 답하기)
-const WZ_STEPS = ["대상 질환", "약의 종류", "개발 단계", "치료 대상", "경쟁", "가격과 투여", "독점 기간", "재무 가정", "결과"];
+const WZ_LO = typeof window.LO_XLSX !== "undefined"; // 기술이전 추정 앱이면 기술이전 조건 화면을 더함
+const WZ_STEPS = ["대상 질환", "약의 종류", "개발 단계", "치료 대상", "경쟁", "가격과 투여", "독점 기간", "재무 가정"].concat(WZ_LO ? ["기술이전 조건", "결과"] : ["결과"]);
+const WZ_SEEN = WZ_LO ? "lo_wiz_seen" : "rnpv_wiz_seen";
 const WZ_MOD = { "미적용": "모르거나 분류가 애매하면 이것을 고르세요. PoS 보정 없음", "저분자(Small molecule)": "화학 합성으로 만든 작은 분자 약. 먹는 약이 많음", "펩타이드": "아미노산 수십 개 이하의 짧은 사슬", "단백질": "효소, 호르몬 등 재조합 단백질(항체 제외)", "단일클론항체(mAb)": "특정 표적에 붙는 항체 의약품", "ADC": "항체에 독성 약물을 붙인 항체약물접합체", "백신": "예방 또는 치료 백신", "siRNA/RNAi": "유전자 발현을 끄는 짧은 RNA", "안티센스": "RNA에 결합하는 단일가닥 핵산", "유전자치료": "유전자를 전달해 치료(AAV 등)", "CAR-T": "환자 T세포를 개조한 세포치료" };
 const WZ_STAGE = { "전임상": "사람 대상 시험 전(동물, 세포 실험)", "임상 1상": "소수 환자 또는 건강인 대상 안전성 시험", "임상 2상": "환자 대상 효과와 용량 확인", "임상 3상": "대규모 확증 시험", "허가심사(NDA/BLA)": "시험을 마치고 허가 신청 후 심사 중" };
 const WZ_LINE = { "해당 없음": "치료 차수 구분이 없는 질환(예: 신경퇴행)", "1차": "진단 후 처음 받는 치료", "2차": "1차 치료 후 진행되거나 듣지 않을 때", "3차 이상": "2차 이후 치료" };
@@ -2825,32 +2834,35 @@ function wzBlank() {
   const W = E.defaults(D);
   Object.assign(W, { name: "", indication: null, ta: D.lists["치료영역"][0], modality: "미적용", bioSel: "아니오", biomarker: "없음", stage: null, progress: 0,
     line: "1차", entryOrder: 2, nComp: 3, diff: "동등", classShare: null, patentExpiry: null, orphan: "아니오" });
+  if (WZ_LO) W.lo = clone(LO_DEF);
   return W;
 }
 function wzReady(W) { return !!(W.indication && W.stage); }
 function wzCalc(W) {
   if (!wzReady(W)) return null;
   const X = clone(W); if (!has(X.patentExpiry)) X.patentExpiry = E.defaults(D).patentExpiry;
-  try { const r = E.compute(X, D); return r; } catch (e) { return null; }
+  try { const r = E.compute(X, D); if (WZ_LO) { try { const w = withLit(X), o = loOpts(X); r.lo = LO.run(w.S, D, LO_DEALS.deals, o); } catch (e) { r.lo = null; r.loErr = e.message; } } return r; } catch (e) { return null; }
 }
+function wzPrev(W) { const ep = W.indication && D.epi.find((r) => r[0] === W.indication); return !!(ep && ep[2] === "유병"); }
 function wzNeedPrice(W) { const ep = W.indication && D.epi.find((r) => r[0] === W.indication); if (!ep) return false; const seg = W.priceSeg.startsWith("자동") ? ep[13] : W.priceSeg; return seg !== "항암"; }
 function wzBlock(step, W) {
   if (step === 0 && !W.indication) return "적응증을 골라 주세요.";
   if (step === 2 && !W.stage) return "현재 개발 단계를 골라 주세요.";
+  if (step === 4 && wzPrev(W) && !has(W.classShare)) return "유병 환자 기준 질환은 계열 점유율을 넣어야 매출이 과대 계산되지 않습니다.";
   if (step === 5 && wzNeedPrice(W) && !has(W.reg.US.price)) return "비항암 질환은 미국 연간 약가를 넣어야 매출이 계산됩니다.";
   if (step === 6 && !has(W.patentExpiry)) return "물질특허 만료연도를 넣어 주세요.";
   return "";
 }
 function openWizard(mode) {
   if (mode !== "fresh" && mode !== "edit") {
-    openPopup("순서대로 입력", `<p style="margin:0 0 14px">질문에 차례로 답하면 rNPV와 매출추정이 계산됩니다. 모르는 항목은 '모르겠음'을 고르면 벤치마크 값을 씁니다.</p>
+    openPopup("순서대로 입력", `<p style="margin:0 0 14px">질문에 차례로 답하면 ${WZ_LO ? "자산 rNPV와 기술이전 조건이" : "rNPV와 매출추정이"} 계산됩니다. 모르는 항목은 '모르겠음'을 고르면 벤치마크 값을 씁니다.</p>
       <div class="wz-start"><button class="btn primary" type="button" id="wzFresh">새로 시작</button><button class="btn" type="button" id="wzEdit">지금 값으로 시작</button></div>
       <p class="note" style="margin-top:12px">새로 시작하면 지금 화면의 값은 마지막에 덮어씁니다. 저장이 필요하면 먼저 저장하세요.</p>`,
       (b) => { b.querySelector("#wzFresh").onclick = () => openWizard("fresh"); b.querySelector("#wzEdit").onclick = () => openWizard("edit"); }, "pop-sm");
     return;
   }
   WZ = { step: 0, W: mode === "fresh" ? wzBlank() : clone(S), fresh: mode === "fresh" };
-  try { localStorage.setItem("rnpv_wiz_seen", "1"); } catch (e) {}
+  try { localStorage.setItem(WZ_SEEN, "1"); } catch (e) {}
   openPopup("순서대로 입력", `<div class="wz"><div class="wz-top" id="wzTop"></div><div class="wz-body" id="wzBody"></div><div class="wz-foot"><div class="wz-live" id="wzLive"></div><div class="wz-nav"><span class="wz-why" id="wzWhy"></span><button class="btn" type="button" id="wzPrev">이전</button><button class="btn primary" type="button" id="wzNext">다음</button></div></div></div>`,
     (b) => { b.querySelector("#wzPrev").onclick = () => wzGo(WZ.step - 1); b.querySelector("#wzNext").onclick = () => (WZ.step === WZ_STEPS.length - 1 ? wzFinish() : wzGo(WZ.step + 1)); wzRender(); }, "pop-wiz");
 }
@@ -2953,8 +2965,11 @@ function wzRender() {
     wzQ(body, "같은 방식(표적, 기전)의 약 중 몇 번째로 나오나요?", "늦게 나올수록 점유율이 낮아집니다(후발주자 점유율 ≈ 1/√순서, 출처 5).", wzChips([1, 2, 3, 4, 5, 6].map((v) => ({ v, label: v + "번째" })), W.entryOrder, (v) => { W.entryOrder = v; if (W.nComp < v) W.nComp = v; }));
     wzQ(body, "피크 시점에 모두 몇 개가 경쟁하나요?", "자사 제품을 포함한 수입니다.", wzChips([1, 2, 3, 4, 5, 6, 7, 8].map((v) => ({ v, label: v + "개" })), W.nComp, (v) => { W.nComp = v; if (W.entryOrder > v) W.entryOrder = v; }));
     wzQ(body, "기존 약과 비교하면 어떤가요?", "점유율에 곱하는 계수입니다: 열위 0.7, 동등 1.0, 우위 1.3(모델 가정치).", wzChips([{ v: "열위", sub: "효과나 편의성이 떨어짐" }, { v: "동등", sub: "비슷함" }, { v: "우위", sub: "분명히 나음" }], W.diff, (v) => { W.diff = v; }));
-    const q = wzQ(body, "그 차수 환자 중 이 계열 약을 쓰는 비율은?", "예: 2차 치료 환자의 40%가 이 기전 계열 약을 씀. 모르면 비워 두세요.", wzNum(W.classShare, { pct: true, unit: "%", min: 0, max: 1, ph: "모르면 비움", aria: "계열 점유율" }, (v) => { W.classShare = v; }),
-      has(W.classShare) ? "" : "비워 두면 100%로 계산해 매출이 크게 나올 수 있습니다.");
+    const prev = wzPrev(W), cs = document.createElement("div");
+    cs.append(wzChips([0.1, 0.2, 0.3, 0.5].map((v) => ({ v, label: Math.round(v * 100) + "%" })).concat(prev ? [] : [{ v: null, label: "모름(100%)" }]), W.classShare, (v) => { W.classShare = v; }));
+    const cn = wzNum(W.classShare, { pct: true, unit: "% 직접 입력", min: 0, max: 1, ph: prev ? "필수" : "모르면 비움", aria: "계열 점유율" }, (v) => { W.classShare = v; }); cn.style.marginTop = "8px"; cs.append(cn);
+    const q = wzQ(body, "그 차수 환자 중 이 계열 약을 쓰는 비율은?", prev ? "유병 환자 전체가 풀이라 이 비율이 없으면 매출이 수십억 달러로 과대 계산됩니다. 같은 기전 계열 약이 실제로 쓰일 환자 비중을 넣으세요." : "예: 2차 치료 환자의 40%가 이 기전 계열 약을 씀.", cs,
+      has(W.classShare) ? "" : prev ? "필수 항목입니다. 같은 기전 약의 처방 비중 자료(시장조사, 청구 자료 등)를 근거로 넣으세요." : "비워 두면 100%로 계산해 매출이 크게 나올 수 있습니다.");
     q.classList.toggle("warn", !has(W.classShare));
     const k = document.createElement("button"); k.type = "button"; k.className = "btn small"; k.textContent = "모르겠음: 3개 중 2번째, 동등으로 두기";
     k.onclick = () => { W.entryOrder = 2; W.nComp = 3; W.diff = "동등"; wzRender(); }; body.append(k);
@@ -2982,8 +2997,36 @@ function wzRender() {
     row("출시 전 상업화 비용", W.launchCost, { unit: "$mm", min: 0 }, (v) => { W.launchCost = v ?? E.defaults(D).launchCost; });
     wzQ(body, "나머지 재무 가정", "업계 일반값입니다. 모르면 그대로 두고 다음을 누르세요.", g);
     wzQ(body, "개발비를 이후 이익과 상계(이월결손금)할까요?", "성공 경로에서 개발비와 출시비를 결손금으로 쌓아 세금을 줄입니다.", wzChips([{ v: "예" }, { v: "아니오" }], W.nolOn, (v) => { W.nolOn = v; }));
+  } else if (WZ_LO && st === 8) {
+    const s0 = E.PHASES.indexOf(W.stage), lo = W.lo;
+    const opts = E.PHASES.map((v, i) => ({ v, i })).filter((x) => x.i >= s0);
+    if (E.PHASES.indexOf(lo.targetStage) < s0) lo.targetStage = E.PHASES[Math.min(4, s0 + 1)];
+    wzQ(body, "어느 단계에서 기술이전할 계획인가요?", "지금 단계 또는 그 뒤 단계만 고를 수 있습니다. 늦게 넘길수록 조건은 커지지만 도달 확률과 시간가치가 줄어듭니다.", wzChips(opts.map((x) => ({ v: x.v, sub: x.i === s0 ? "지금 단계" : WZ_STAGE[x.v] })), lo.targetStage, (v) => { lo.targetStage = v; if (v === E.PHASES[4]) lo.type = "단계 진행 중"; }, "col"));
+    const last = lo.targetStage === E.PHASES[4];
+    wzQ(body, "그 단계의 언제 계약하나요?", "결과 확인 후는 그 단계 성공 확률까지 반영합니다. 허가심사는 진행 중만 고를 수 있습니다.", wzChips([{ v: "단계 진행 중", sub: "단계 도중 계약" }].concat(last ? [] : [{ v: "단계 결과 확인 후", sub: "단계 종료 후 계약" }]), lo.type, (v) => { lo.type = v; }));
+    if (lo.type === "단계 진행 중") wzQ(body, "단계 안에서 어느 지점인가요?", "", wzChips([{ v: 0, label: "진입 직후", sub: "0%" }, { v: 0.25, label: "초반", sub: "25%" }, { v: 0.5, label: "중간", sub: "50%" }, { v: 0.8, label: "종료 직전", sub: "80%" }], lo.alpha, (v) => { lo.alpha = v; }), lo.targetStage === W.stage && lo.alpha < W.progress ? "현재 진행률보다 앞이라 현재 진행률로 계산합니다." : "");
+    wzQ(body, "유사 거래의 어느 수준으로 볼까요?", "딜북에서 같은 단계, 모달리티 거래의 선급금과 총액 분포 중 고릅니다.", wzChips([{ v: "1사분위", sub: "보수적" }, { v: "중앙값", sub: "기본" }, { v: "3사분위", sub: "낙관적" }], lo.level, (v) => { lo.level = v; }));
+    wzQ(body, "원개발자(대학, 연구소)에게 나눠 줄 몫이 있나요?", "세후 수취액과 손익에만 반영됩니다. 없으면 0%.", wzNum(lo.academic, { pct: true, unit: "%", min: 0, max: 1, ph: "0" }, (v) => { lo.academic = v || 0; }));
   } else {
-    if (!r) { body.innerHTML = `<p>${esc(wzBlock(0, W) || wzBlock(2, W) || "계산할 수 없습니다.")}</p>`; }
+    if (r && WZ_LO) {
+      const L = r.lo;
+      if (!L) { body.innerHTML = `<p>${esc(r.loErr || "계산할 수 없습니다.")}</p>`; }
+      else {
+        const t = L.market.terms, v = L.value, pc = (x) => (x == null || !isFinite(x) ? "–" : fmt.pct(x, 0));
+        body.innerHTML = `<div class="wz-res"><div class="k">라이선서 배분율 (세전, 시장 사례 조건)</div><div class="v">${pc(L.theta)}</div><div class="s">${esc(L.verdict.text)}. 체결 ${esc(L.timing.label)}, 도달 확률 ${fmt.pct(L.timing.P)}, 오늘 기준 기대가치 $${fmt.usd(L.DV0)}mm</div></div>
+          <div class="tbl-wrap"><table class="grid"><thead><tr><th></th><th>시장 사례 기준</th><th>가치 기준</th></tr></thead><tbody>
+          <tr><td>선급금 ($mm)</td><td>${fmt.usd(t.up)}</td><td>${v ? fmt.usd(v.terms.up) : "–"}</td></tr>
+          <tr><td>총액 ($mm)</td><td>${fmt.usd(t.tot)}</td><td>${v ? fmt.usd(v.terms.tot) : "–"}</td></tr>
+          <tr><td>로열티</td><td colspan="2">${t.tiers.map((x) => fmt.pct(x[0])).join(" / ")}</td></tr>
+          <tr><td>배분율</td><td>${pc(L.theta)}</td><td>${pc(L.thetaTarget)}</td></tr></tbody></table></div>
+          ${v ? "" : `<p class="wz-def">${L.vNonPos ? "체결 시점 자산 rNPV가 0 이하라 가치 기준 조건을 만들 수 없습니다." : "로열티만으로 목표 배분율을 넘어 가치 기준 조건을 만들 수 없습니다. 선급금과 마일스톤을 0으로 줄여도 배분율이 목표보다 높다는 뜻입니다."}</p>`}
+          <p class="wz-def">자산 rNPV(현재 시점) $${fmt.usd(r.rnpv)}mm, 체결 시점 세전 $${fmt.usd(L.V)}mm. 유사 거래 ${L.comps.sample.length}건 기준이며, 가치 기준은 목표 배분율 ${pc(L.thetaTarget)}에 맞춘 조건입니다.</p>
+          ${has(W.patentExpiry) ? "" : `<p class="wz-def">특허 만료연도를 넣지 않아 예시값 ${E.defaults(D).patentExpiry}년으로 계산했습니다.</p>`}
+          <div class="wz-start"><button class="btn primary" type="button" id="wzX">제출용 엑셀 내보내기</button><button class="btn" type="button" id="wzD">세부 가정 보기</button></div>`;
+        body.querySelector("#wzX").onclick = () => { wzApply(); exportXlsx(); };
+        body.querySelector("#wzD").onclick = () => { wzApply(); closePopup(); setView("in"); };
+      }
+    } else if (!r) { body.innerHTML = `<p>${esc(wzBlock(0, W) || wzBlock(2, W) || "계산할 수 없습니다.")}</p>`; }
     else {
       const warns = r.warnings.filter((w) => w.startsWith("⚠"));
       body.innerHTML = `<div class="wz-res"><div class="k">rNPV (위험조정)</div><div class="v">$${fmt.usd(r.rnpv)}mm</div><div class="s">${fmt.krw(r.rnpvKRW)}억 원, 할인율 ${fmt.pct(r.disc)}, 누적 승인확률 ${fmt.pct(r.LOA)}, 미국 승인 ${fmt.yr(r.apprYear)}</div></div>
@@ -2999,11 +3042,12 @@ function wzRender() {
     }
   }
   const live = $("#wzLive");
-  live.innerHTML = r ? `<span>rNPV <b>$${fmt.usd(r.rnpv)}mm</b></span><span>피크매출 <b>$${fmt.usd(r.peakTotal)}mm</b></span>` : `<span class="muted">적응증과 개발 단계를 고르면 계산됩니다</span>`;
+  live.innerHTML = r ? `<span>rNPV <b>$${fmt.usd(r.rnpv)}mm</b></span><span>피크매출 <b>$${fmt.usd(r.peakTotal)}mm</b></span>` + (WZ_LO && r.lo && st >= 8 ? `<span>배분율 <b>${r.lo.theta == null ? "–" : fmt.pct(r.lo.theta, 0)}</b></span>` : "") : `<span class="muted">적응증과 개발 단계를 고르면 계산됩니다</span>`;
   const why = wzBlock(st, W), nx = $("#wzNext");
   nx.textContent = st === n - 1 ? "마침" : "다음"; nx.disabled = !!why; $("#wzPrev").disabled = st === 0;
   $("#wzWhy").textContent = why;
 }
+
 function boot(hot) {
   initTheme(); buildInputs(); buildTabs(); buildFooter();
   let draft = hot && hot.S ? hot.S : null;
