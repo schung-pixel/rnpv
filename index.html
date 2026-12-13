@@ -692,7 +692,7 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
       const k = regionCols[rg], o = S.reg[rg], x = R[rg];
       x.gtnB = SEG[1 + k]; x.gtn = ov(o.gtn, x.gtnB);
       x.lagB = D.lag[k]; x.lag = ov(o.lag, x.lagB);
-      x.peakB = x.target * x.treat * x.share * x.dur * x.price * (1 - x.gtn) / 1e6; x.peak = ov(o.peak, x.peakB);
+      x.peakB = x.target * x.treat * x.share * x.dur * x.price * (1 - x.gtn) / 1e6; x.peak = ov(o.peak, x.peakB) * (S.peakMult || 1);
     }
     // LOE row 79
     const rules = D.loeRules; // [US, EU current, EU new, KR]
@@ -888,6 +888,13 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     if (N14 !== null && N14 > 0.4) W.push("ℹ 상업화 가치의 " + Math.round(N14 * 100) + "%가 LOE 이후 기간에서 발생.");
     if (Math.abs(N5 - N9) > 0.001) W.push("⚠ 모델 검증 불일치.");
     if (ph.some((p, k) => k + 1 >= stage && p.J0 < 0.1)) W.push("⚠ 단계 기간 0.1년 미만 입력은 0.1년으로 계산(단계 비용 소멸 방지).");
+    // 설계서 D4: 보수, 중립, 낙관 시나리오(피크와 할인율을 함께 바꿔 전체 재계산)
+    if (opt.scen) {
+      const sc = (name, pm, dr) => { if (pm === 1 && dr == null) return { name, peakMult: 1, disc: r, rnpv: N5, peakTotal: out.peakTotal, unrisked: N6, lic: out.lic.value };
+        const S3 = JSON.parse(JSON.stringify(S)); S3.peakMult = (S.peakMult || 1) * pm; S3.discOv = dr; const z = compute(S3, D, { noDelay: true });
+        return { name, peakMult: pm, disc: dr, rnpv: z.rnpv, peakTotal: z.peakTotal, unrisked: z.unrisked, lic: z.lic ? z.lic.value : null }; };
+      out.scen = [sc("보수", 0.8, 0.15), sc("중립", 1, null), sc("낙관", 1.2, 0.11)];
+    }
     out.rnpvKRW = N5 * S.fx / 100;
     return out;
   }
@@ -1588,6 +1595,16 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     const keyR = `$I$9:$I$${9 + zS.length - 1}`;
     zRows.forEach((rr, i) => Z.set("J" + rr, F(`RANK(I${rr},${keyR})`, R.sensSorted.indexOf(zS[i]) + 1), fx("int")));
     Z.set("A" + (zRows[zRows.length - 1] + 2), "순위 1이 rNPV에 가장 큰 영향을 주는 변수. PoS 하향과 상향 값은 해당 단계 PoS ± 변동폭(1%~99%로 제한). 지나간 단계는 해당없음.", st.note);
+    if (R.scen) { // 설계서 D4: 보수, 중립, 낙관 시나리오
+      const z0 = zRows[zRows.length - 1] + 4;
+      Z.set("A" + z0, "보수, 중립, 낙관 시나리오", st.sub);
+      Z.set("A" + (z0 + 1), "피크매출(전 지역 같은 배율)과 할인율을 함께 바꿔 모델 전체를 다시 계산한 앱 계산값입니다(엑셀 수식 아님). 중립은 현재 입력값. 보수 할인율 15%는 기술특례 신고서 rNPV 단계 할인율(13.0~13.6%)보다 높은 쪽, 낙관 11%는 ASPE 실질 할인율입니다.", st.note);
+      ["시나리오", "피크매출 배율", "할인율", "합산 피크매출($mm)", "rNPV($mm)", "중립 대비", "기술이전 rNPV($mm)"].forEach((h, i) => Z.set(col(i) + (z0 + 2), h, st.head));
+      const nN = R.scen[1].rnpv;
+      R.scen.forEach((x, i) => { const rr = z0 + 3 + i;
+        Z.set("A" + rr, x.name, i === 1 ? st.bold : {}); Z.set("B" + rr, x.peakMult, bm("x")); Z.set("C" + rr, x.disc == null ? R.disc : x.disc, bm("pct"));
+        Z.set("D" + rr, x.peakTotal, bm("usd")); Z.set("E" + rr, x.rnpv, bm("usd")); Z.set("F" + rr, nN ? x.rnpv / nN - 1 : "", bm("pct")); Z.set("G" + rr, x.lic == null ? "" : x.lic, bm("usd")); });
+    }
     Z.width("A", 26); for (let c = 1; c < 10; c++) Z.width(c, 12);
 
     // =========================================================== 기술이전
@@ -2358,7 +2375,7 @@ function recompute() {
   requestAnimationFrame(() => { rafPending = false; runNow(); });
 }
 function runNow() {
-  try { R = E.compute(S, D); taWarnFix(R); }
+  try { R = E.compute(S, D, { scen: true }); taWarnFix(R); }
   catch (e) { toast("계산 오류: " + e.message); return; }
   refreshPlaceholders();
   renderContext();
@@ -2552,7 +2569,10 @@ function renderCF(body) {
 }
 function renderSens(body) {
   const rows = R.sens.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.lo)}</td><td>${esc(s.hi)}</td><td>${fmt.usd(s.vLo)}</td><td>${fmt.usd(s.vHi)}</td><td class="${s.dLo < 0 ? "neg" : ""}">${fmt.usd(s.dLo)}</td><td class="${s.dHi < 0 ? "neg" : ""}">${fmt.usd(s.dHi)}</td><td><b>${fmt.usd(s.range)}</b></td></tr>`).join("");
-  body.innerHTML = `
+  const scT = R.scen ? `<div class="card"><h3>보수, 중립, 낙관 시나리오<small>피크매출과 할인율을 함께 바꿔 전체 재계산, USD 백만</small></h3>
+    <div class="tbl-wrap"><table class="grid"><thead><tr><th>시나리오</th><th>피크매출 배율</th><th>할인율</th><th>합산 피크매출</th><th>rNPV</th><th>중립 대비</th><th>기술이전 rNPV</th></tr></thead><tbody>${R.scen.map((x, i) => `<tr${i === 1 ? ' style="font-weight:600"' : ""}><td>${x.name}</td><td>×${x.peakMult.toFixed(1)}</td><td>${fmt.pct(x.disc == null ? R.disc : x.disc, 0)}</td><td>${fmt.usd(x.peakTotal)}</td><td class="${x.rnpv < 0 ? "neg" : ""}">${fmt.usd(x.rnpv)}</td><td>${R.scen[1].rnpv ? fmt.pct(x.rnpv / R.scen[1].rnpv - 1, 0) : "–"}</td><td>${x.lic == null ? "–" : fmt.usd(x.lic)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="note" style="margin-top:8px">중립은 현재 입력값. 보수는 피크 −20%와 할인율 15%, 낙관은 피크 +20%와 할인율 11%(ASPE 실질). 기술특례 신고서의 rNPV 단계 할인율은 13.0~13.6%(인투셀, 이노보)였습니다.</p></div>` : "";
+  body.innerHTML = scT + `
   <div class="card"><h3>rNPV 민감도<small>기준 rNPV $${fmt.usd(R.rnpv)}mm 대비 변화, 변동폭 큰 순</small></h3>
     <div class="legend"><span><i style="background:var(--s3)"></i>하향 설정</span><span><i style="background:var(--s1)"></i>상향 설정</span><span style="color:var(--muted)">오른쪽 숫자 = 변동폭 $mm</span></div><div class="chart" id="chTor"></div>
     <div class="chartfoot"><details class="mini" data-k="senstbl"><summary>결과 표</summary><div class="tbl-wrap"><table class="grid"><thead><tr><th>변수</th><th>하향</th><th>상향</th><th>rNPV 하향</th><th>rNPV 상향</th><th>Δ 하향</th><th>Δ 상향</th><th>변동폭</th></tr></thead><tbody>${rows}</tbody></table></div></details><div class="note">변동폭은 입력 7번에서 조정합니다. 출처: 모델 계산값(엑셀 Sensitivity 시트와 같은 로직).</div></div></div>`;
