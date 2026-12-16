@@ -952,7 +952,9 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     Z.stage = a.stage || S.stage;
     const same = Z.stage === S.stage;
     Z.progress = has(a.progress) ? a.progress : same ? S.progress : 0;
-    Z.posOv = [null, null, null, null, null]; Z.durOv = [null, null, null, null, null]; Z.costOv = [null, null, null, null, null];
+    Z.posOv = [null, null, null, null, null]; Z.durOv = [null, null, null, null, null]; Z.costOv = [null, null, null, null, null]; Z.posLit = null;
+    // PoS 문헌 고정(앱이 RNPV_POSFIX를 정의한 경우): 추가 적응증도 주 적응증과 같은 문헌, 적응증별 치료영역과 계수로
+    if (typeof root.RNPV_POSFIX === "function") { try { const f = root.RNPV_POSFIX(Z, D); if (f) { Z.posOv = f.posOv.slice(); Z.posLit = f.label.slice(); } } catch (e) { /* 문헌 없음: 엔진 값 */ } }
     Z.shareOv = a.shareOv; Z.classShare = has(a.classShare) ? a.classShare : S.classShare;
     const lag = a.lag || 0, k = E.PHASES.indexOf(Z.stage);
     const shared = same && lag === 0 && k >= 0;
@@ -997,6 +999,225 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
   const api = { run, clean, scen, wrap, MAX_ADD };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else { root.RNPV_MULTI = api; wrap(root.RNPV); }
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+<script>
+// PoS 문헌 고정용 벤치마크 발췌(기술이전 추정 앱 data/bench.js 중 BIO 2021, Paul 2010, Takebe 2018 PoS 행만)
+window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev":"be5a211 2026-11-30","built":"2026-11-27","rows":938},"slots":{"pos":["BIO2021_TRANS","BIO2016_TRANS","HAY_POS","WONG_POS","WONG_BIOMARKER","DOWDEN_PROGRESSION","MORGAN_STAGE_SUCCESS","COOK_STAGE_SUCCESS","DIMASI2010_POS","TAKEBE_POS","SERTKAYA_TRANS","POS_OTHER","PAUL_PTS"],"dur":[]},"rows":[{"id":"PAUL2010-0001","src":"PAUL2010","m":"PAUL_PTS","st":"탐색(Target-to-hit)","seg":"","v":0.8,"u":"fraction","n":null,"per":"","end":null,"ind":"전체","mod":"","nat":"원문값(모델 가정치)","loc":"Fig 2","st_type":"point"},{"id":"PAUL2010-0004","src":"PAUL2010","m":"PAUL_PTS","st":"탐색(Hit-to-lead)","seg":"","v":0.75,"u":"fraction","n":null,"per":"","end":null,"ind":"전체","mod":"","nat":"원문값(모델 가정치)","loc":"Fig 2","st_type":"point"},{"id":"PAUL2010-0007","src":"PAUL2010","m":"PAUL_PTS","st":"탐색(Lead optimization)","seg":"","v":0.85,"u":"fraction","n":null,"per":"","end":null,"ind":"전체","mod":"","nat":"원문값(모델 가정치)","loc":"Fig 2","st_type":"point"},{"id":"PAUL2010-0010","src":"PAUL2010","m":"PAUL_PTS","st":"전임상","seg":"","v":0.69,"u":"fraction","n":null,"per":"","end":null,"ind":"전체","mod":"","nat":"원문값(모델 가정치)","loc":"Fig 2","st_type":"point"},{"id":"PAUL2010-0013","src":"PAUL2010","m":"PAUL_PTS","st":"1상","seg":"","v":0.54,"u":"fraction","n":null,"per":"","end":null,"ind":"전체","mod":"","nat":"원문값(모델 가정치)","loc":"Fig 2","st_type":"point"},{"id":"PAUL2010-0016","src":"PAUL2010","m":"PAUL_PTS","st":"2상","seg":"","v":0.34,"u":"fraction","n":null,"per":"","end":null,"ind":"전체","mod":"","nat":"원문값(모델 가정치)","loc":"Fig 2","st_type":"point"},{"id":"PAUL2010-0019","src":"PAUL2010","m":"PAUL_PTS","st":"3상","seg":"","v":0.7,"u":"fraction","n":null,"per":"","end":null,"ind":"전체","mod":"","nat":"원문값(모델 가정치)","loc":"Fig 2","st_type":"point"},{"id":"PAUL2010-0022","src":"PAUL2010","m":"PAUL_PTS","st":"허가 신청→출시","seg":"","v":0.91,"u":"fraction","n":null,"per":"","end":null,"ind":"전체","mod":"","nat":"원문값(모델 가정치)","loc":"Fig 2","st_type":"point"},{"id":"BIO2021-0001","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.564,"u":"fraction","n":55,"per":"2011-2020","end":2020,"ind":"알레르기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0002","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.283,"u":"fraction","n":92,"per":"2011-2020","end":2020,"ind":"알레르기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0003","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.647,"u":"fraction","n":34,"per":"2011-2020","end":2020,"ind":"알레르기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0004","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":1,"u":"fraction","n":20,"per":"2011-2020","end":2020,"ind":"알레르기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0005","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.552,"u":"fraction","n":413,"per":"2011-2020","end":2020,"ind":"자가면역, 염증","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0006","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.314,"u":"fraction","n":471,"per":"2011-2020","end":2020,"ind":"자가면역, 염증","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0007","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.653,"u":"fraction","n":219,"per":"2011-2020","end":2020,"ind":"자가면역, 염증","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0008","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.941,"u":"fraction","n":202,"per":"2011-2020","end":2020,"ind":"자가면역, 염증","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0009","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.5,"u":"fraction","n":214,"per":"2011-2020","end":2020,"ind":"심혈관","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0010","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.21,"u":"fraction","n":252,"per":"2011-2020","end":2020,"ind":"심혈관","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0011","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.552,"u":"fraction","n":105,"per":"2011-2020","end":2020,"ind":"심혈관","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0012","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.825,"u":"fraction","n":80,"per":"2011-2020","end":2020,"ind":"심혈관","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0013","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.433,"u":"fraction","n":319,"per":"2011-2020","end":2020,"ind":"내분비","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0014","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.266,"u":"fraction","n":293,"per":"2011-2020","end":2020,"ind":"내분비","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0015","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.662,"u":"fraction","n":151,"per":"2011-2020","end":2020,"ind":"내분비","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0016","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.863,"u":"fraction","n":124,"per":"2011-2020","end":2020,"ind":"내분비","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0017","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.467,"u":"fraction","n":45,"per":"2011-2020","end":2020,"ind":"소화기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0018","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.342,"u":"fraction","n":73,"per":"2011-2020","end":2020,"ind":"소화기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0019","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.571,"u":"fraction","n":35,"per":"2011-2020","end":2020,"ind":"소화기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0020","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.909,"u":"fraction","n":33,"per":"2011-2020","end":2020,"ind":"소화기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0021","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.696,"u":"fraction","n":92,"per":"2011-2020","end":2020,"ind":"혈액(비종양)","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0022","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.481,"u":"fraction","n":106,"per":"2011-2020","end":2020,"ind":"혈액(비종양)","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0023","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.768,"u":"fraction","n":82,"per":"2011-2020","end":2020,"ind":"혈액(비종양)","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0024","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.931,"u":"fraction","n":72,"per":"2011-2020","end":2020,"ind":"혈액(비종양)","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0025","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.578,"u":"fraction","n":403,"per":"2011-2020","end":2020,"ind":"감염","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0026","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.384,"u":"fraction","n":414,"per":"2011-2020","end":2020,"ind":"감염","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0027","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.64,"u":"fraction","n":197,"per":"2011-2020","end":2020,"ind":"감염","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0028","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.929,"u":"fraction","n":156,"per":"2011-2020","end":2020,"ind":"감염","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0029","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.618,"u":"fraction","n":136,"per":"2011-2020","end":2020,"ind":"대사","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0030","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.45,"u":"fraction","n":149,"per":"2011-2020","end":2020,"ind":"대사","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0031","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.636,"u":"fraction","n":66,"per":"2011-2020","end":2020,"ind":"대사","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0032","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.875,"u":"fraction","n":48,"per":"2011-2020","end":2020,"ind":"대사","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0033","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.477,"u":"fraction","n":516,"per":"2011-2020","end":2020,"ind":"신경","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0034","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.268,"u":"fraction","n":504,"per":"2011-2020","end":2020,"ind":"신경","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0035","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.531,"u":"fraction","n":226,"per":"2011-2020","end":2020,"ind":"신경","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0036","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.867,"u":"fraction","n":165,"per":"2011-2020","end":2020,"ind":"신경","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0037","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.488,"u":"fraction","n":1628,"per":"2011-2020","end":2020,"ind":"종양","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0038","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.246,"u":"fraction","n":1732,"per":"2011-2020","end":2020,"ind":"종양","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0039","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.477,"u":"fraction","n":495,"per":"2011-2020","end":2020,"ind":"종양","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0040","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.92,"u":"fraction","n":324,"per":"2011-2020","end":2020,"ind":"종양","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0041","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.716,"u":"fraction","n":88,"per":"2011-2020","end":2020,"ind":"안과","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0042","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.355,"u":"fraction","n":200,"per":"2011-2020","end":2020,"ind":"안과","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0043","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.512,"u":"fraction","n":82,"per":"2011-2020","end":2020,"ind":"안과","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0044","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.911,"u":"fraction","n":45,"per":"2011-2020","end":2020,"ind":"안과","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0045","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.527,"u":"fraction","n":150,"per":"2011-2020","end":2020,"ind":"정신","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0046","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.268,"u":"fraction","n":164,"per":"2011-2020","end":2020,"ind":"정신","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0047","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.563,"u":"fraction","n":71,"per":"2011-2020","end":2020,"ind":"정신","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0048","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.912,"u":"fraction","n":57,"per":"2011-2020","end":2020,"ind":"정신","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0049","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.559,"u":"fraction","n":179,"per":"2011-2020","end":2020,"ind":"호흡기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0050","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.219,"u":"fraction","n":215,"per":"2011-2020","end":2020,"ind":"호흡기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0051","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.645,"u":"fraction","n":62,"per":"2011-2020","end":2020,"ind":"호흡기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0052","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.956,"u":"fraction","n":45,"per":"2011-2020","end":2020,"ind":"호흡기","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0053","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.409,"u":"fraction","n":22,"per":"2011-2020","end":2020,"ind":"비뇨생식","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0054","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.15,"u":"fraction","n":40,"per":"2011-2020","end":2020,"ind":"비뇨생식","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0055","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.692,"u":"fraction","n":13,"per":"2011-2020","end":2020,"ind":"비뇨생식","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0056","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.846,"u":"fraction","n":13,"per":"2011-2020","end":2020,"ind":"비뇨생식","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0057","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.636,"u":"fraction","n":154,"per":"2011-2020","end":2020,"ind":"기타","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0058","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.386,"u":"fraction","n":228,"per":"2011-2020","end":2020,"ind":"기타","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0059","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.6,"u":"fraction","n":90,"per":"2011-2020","end":2020,"ind":"기타","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0060","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.884,"u":"fraction","n":69,"per":"2011-2020","end":2020,"ind":"기타","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0061","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.52,"u":"fraction","n":4414,"per":"2011-2020","end":2020,"ind":"전체","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0062","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.289,"u":"fraction","n":4933,"per":"2011-2020","end":2020,"ind":"전체","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0063","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.578,"u":"fraction","n":1928,"per":"2011-2020","end":2020,"ind":"전체","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0064","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.906,"u":"fraction","n":1453,"per":"2011-2020","end":2020,"ind":"전체","mod":"","nat":"원문값","loc":"Fig 1, 2","st_type":"point"},{"id":"BIO2021-0113","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.488,"u":"fraction","n":1628,"per":"2011-2020","end":2020,"ind":"종양","mod":"","nat":"원문값","loc":"Fig 6","st_type":"point"},{"id":"BIO2021-0114","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.246,"u":"fraction","n":1732,"per":"2011-2020","end":2020,"ind":"종양","mod":"","nat":"원문값","loc":"Fig 6","st_type":"point"},{"id":"BIO2021-0115","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.477,"u":"fraction","n":495,"per":"2011-2020","end":2020,"ind":"종양","mod":"","nat":"원문값","loc":"Fig 6","st_type":"point"},{"id":"BIO2021-0116","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.92,"u":"fraction","n":324,"per":"2011-2020","end":2020,"ind":"종양","mod":"","nat":"원문값","loc":"Fig 6","st_type":"point"},{"id":"BIO2021-0120","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.539,"u":"fraction","n":2786,"per":"2011-2020","end":2020,"ind":"비종양","mod":"","nat":"원문값","loc":"Fig 6","st_type":"point"},{"id":"BIO2021-0121","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.312,"u":"fraction","n":3201,"per":"2011-2020","end":2020,"ind":"비종양","mod":"","nat":"원문값","loc":"Fig 6","st_type":"point"},{"id":"BIO2021-0122","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.613,"u":"fraction","n":1433,"per":"2011-2020","end":2020,"ind":"비종양","mod":"","nat":"원문값","loc":"Fig 6","st_type":"point"},{"id":"BIO2021-0123","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.902,"u":"fraction","n":1129,"per":"2011-2020","end":2020,"ind":"비종양","mod":"","nat":"원문값","loc":"Fig 6","st_type":"point"},{"id":"BIO2021-0127","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.501,"u":"fraction","n":425,"per":"2011-2020","end":2020,"ind":"종양: 혈액암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0128","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.278,"u":"fraction","n":449,"per":"2011-2020","end":2020,"ind":"종양: 혈액암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0129","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.6,"u":"fraction","n":120,"per":"2011-2020","end":2020,"ind":"종양: 혈액암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0130","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.9,"u":"fraction","n":100,"per":"2011-2020","end":2020,"ind":"종양: 혈액암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0134","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.489,"u":"fraction","n":1145,"per":"2011-2020","end":2020,"ind":"종양: 고형암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0135","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.234,"u":"fraction","n":1261,"per":"2011-2020","end":2020,"ind":"종양: 고형암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0136","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.429,"u":"fraction","n":364,"per":"2011-2020","end":2020,"ind":"종양: 고형암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0137","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.929,"u":"fraction","n":212,"per":"2011-2020","end":2020,"ind":"종양: 고형암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0141","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"","v":0.64,"u":"fraction","n":275,"per":"2011-2020","end":2020,"ind":"종양: 면역항암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0142","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"","v":0.402,"u":"fraction","n":244,"per":"2011-2020","end":2020,"ind":"종양: 면역항암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0143","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"","v":0.49,"u":"fraction","n":98,"per":"2011-2020","end":2020,"ind":"종양: 면역항암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0144","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"","v":0.984,"u":"fraction","n":62,"per":"2011-2020","end":2020,"ind":"종양: 면역항암","mod":"","nat":"원문값","loc":"Fig 7","st_type":"point"},{"id":"BIO2021-0162","src":"BIO2021","m":"BIO2021_TRANS","st":"1상→2상","seg":"전체","v":0.52,"u":"fraction","n":4414,"per":"2011-2020","end":2020,"ind":"전체","mod":"","nat":"원문값","loc":"Fig 8","st_type":"point"},{"id":"BIO2021-0163","src":"BIO2021","m":"BIO2021_TRANS","st":"2상→3상","seg":"전체","v":0.289,"u":"fraction","n":4933,"per":"2011-2020","end":2020,"ind":"전체","mod":"","nat":"원문값","loc":"Fig 8","st_type":"point"},{"id":"BIO2021-0164","src":"BIO2021","m":"BIO2021_TRANS","st":"3상→허가 신청","seg":"전체","v":0.578,"u":"fraction","n":1928,"per":"2011-2020","end":2020,"ind":"전체","mod":"","nat":"원문값","loc":"Fig 8","st_type":"point"},{"id":"BIO2021-0165","src":"BIO2021","m":"BIO2021_TRANS","st":"허가 신청→승인","seg":"전체","v":0.906,"u":"fraction","n":1453,"per":"2011-2020","end":2020,"ind":"전체","mod":"","nat":"원문값","loc":"Fig 8","st_type":"point"},{"id":"TAKEBE2018-0001","src":"TAKEBE2018","m":"TAKEBE_POS","st":"전임상→1상","seg":"","v":0.32,"u":"fraction","n":798,"per":"1991-2015","end":2015,"ind":"전체","mod":"","nat":"원문값","loc":"Table 1","st_type":"point"},{"id":"TAKEBE2018-0002","src":"TAKEBE2018","m":"TAKEBE_POS","st":"1상→2상","seg":"","v":0.75,"u":"fraction","n":185,"per":"1991-2015","end":2015,"ind":"전체","mod":"","nat":"원문값","loc":"Table 1","st_type":"point"},{"id":"TAKEBE2018-0003","src":"TAKEBE2018","m":"TAKEBE_POS","st":"2상→3상","seg":"","v":0.5,"u":"fraction","n":76,"per":"1991-2015","end":2015,"ind":"전체","mod":"","nat":"원문값","loc":"Table 1","st_type":"point"},{"id":"TAKEBE2018-0004","src":"TAKEBE2018","m":"TAKEBE_POS","st":"3상→허가 신청","seg":"","v":0.59,"u":"fraction","n":29,"per":"1991-2015","end":2015,"ind":"전체","mod":"","nat":"원문값","loc":"Table 1","st_type":"point"},{"id":"TAKEBE2018-0005","src":"TAKEBE2018","m":"TAKEBE_POS","st":"허가 신청→승인","seg":"","v":0.88,"u":"fraction","n":16,"per":"1991-2015","end":2015,"ind":"전체","mod":"","nat":"원문값","loc":"Table 1","st_type":"point"}],"sources":{"PAUL2010":{"authors":"Paul SM et al.","year":"2010","title":"How to improve R&D productivity: the pharmaceutical industry's grand challenge","pub":"Nat Rev Drug Discov 9:203-214","doi":"10.1038/nrd3078"},"BIO2021":{"authors":"BIO, QLS Advisors, Informa","year":"2021","title":"Clinical Development Success Rates and Contributing Factors 2011-2020","pub":"BIO Industry Analysis","doi":""},"TAKEBE2018":{"authors":"Takebe T, Imai R, Ono S","year":"2018","title":"The Current Status of Drug Discovery and Development as Originated in United States Academia: The Influence of Industrial and Academic Collaboration on Drug Discovery and Development","pub":"Clin Transl Sci 11(6):597-606","doi":"10.1111/cts.12577"}},"cited":["BARAS2012","BCG2023","BUHAY2025","DAMODARAN","DDT2021","DDT2025","DELOITTE2020","DIMASI2010","DIMASI2016","GLOBALDATA2024","HARDMAN2021","HHS2014","IQVIA2025","KALYANARAM2008","KDDF","KHIDI2022","LEK2021","PHARMAGELLAN2016","PWC_WACC","RENSSELAER","ROBEY2017","SERTKAYA2024"]};
+</script>
+<script>
+/* 기술이전 추정 앱 lib/lit_select.js를 그대로 복사. 수정할 때는 두 곳을 같이 고칠 것. */
+/* 벤치마크 문헌 자동 선택(설계서 '벤치마크 문헌 자동 선택'). 브라우저와 Node 겸용.
+   규칙은 순서대로 적용하고 앞 규칙에서 우열이 갈리면 뒤 규칙은 보지 않는다(가중 점수 없음). */
+(function (root) {
+  "use strict";
+  const isNode = typeof module !== "undefined" && module.exports;
+  const B = isNode ? require("../data/bench.js") : root.LO_BENCH;
+
+  const TRANS = ["", "1상→2상", "2상→3상", "3상→허가 신청", "허가 신청→승인"]; // 엔진 단계 k(1~4)의 전이
+  const DUR_STAGE = ["전임상", "1상", "2상", "3상", "허가 신청"];
+  const BASE_SEG = new Set(["", "전체", "All", "전체 적응증(All)"]);
+  // rNPV 계산기 치료영역 → 벤치마크 DB 적응증 표준값 [세부, 치료영역]
+  const TA_MAP = {
+    "항암-고형암": ["종양: 고형암", "종양"], "항암-혈액암": ["종양: 혈액암", "종양"], "항암-면역항암(IO)": ["종양: 면역항암", "종양"], "항암-전체": [null, "종양"],
+    자가면역: [null, "자가면역, 염증"], 신경질환: ["신경", "중추신경(신경, 정신)"], 정신질환: ["정신", "중추신경(신경, 정신)"],
+    대사질환: ["대사", "내분비, 대사"], 내분비: ["내분비", "내분비, 대사"], 심혈관: [null, "심혈관"], 감염질환: [null, "감염"], 안과: [null, "안과"],
+    호흡기: [null, "호흡기"], 혈액질환: [null, "혈액(비종양)"], 알레르기: [null, "알레르기"], "소화기(비IBD)": [null, "소화기"], 비뇨기: [null, "비뇨생식"],
+  };
+  const LEVEL_NAME = ["세부 적응증군", "치료영역", "전체"];
+
+  function srcName(id) {
+    const m = String(id).match(/^([A-Z_]+?)(\d{4})?$/);
+    if (!m) return id;
+    const w = m[1].replace(/_/g, " ");
+    const ACR = ["BIO", "ASPE", "HHS", "IQVIA", "KDDF", "BCG", "PWC", "LEK", "DDT", "KHIDI", "GLOBALDATA", "BTG"];
+    const nm = ACR.includes(w) ? (w === "GLOBALDATA" ? "GlobalData" : w === "PWC" ? "PwC" : w) : w.split(" ").map((x) => x.charAt(0) + x.slice(1).toLowerCase()).join(" ");
+    return m[2] ? nm + " " + m[2] : nm;
+  }
+  // 받침 유무로 조사 선택(숫자로 끝나는 문헌명 대응)
+  function josa(word, a, b) {
+    const ch = String(word).trim().slice(-1);
+    const digit = { 0: 1, 1: 1, 2: 0, 3: 1, 4: 0, 5: 0, 6: 1, 7: 1, 8: 1, 9: 0 };
+    let has;
+    if (ch in digit) has = !!digit[ch];
+    else if (/[가-힣]/.test(ch)) has = (ch.charCodeAt(0) - 0xac00) % 28 !== 0;
+    else has = /[lmnr]/i.test(ch);
+    return word + (has ? a : b);
+  }
+  const natRank = (nat) => {
+    if (/2차 인용/.test(nat)) return 3;
+    if (/^파생/.test(nat)) return 2;
+    if (/판독|추정|근사/.test(nat)) return 1;
+    return 0;
+  };
+  const natName = ["원문값", "그림 판독값 또는 추정값", "파생값", "2차 인용"];
+  const isModel = (nat) => /모델 가정치|가상 사례/.test(nat);
+  const fmtN = (n) => n == null ? "미기재" : n.toLocaleString("en-US") + "건";
+
+  function ctxLevel(row, ta) {
+    const map = TA_MAP[ta] || [null, null];
+    if (map[0] && row.ind === map[0]) return 0;
+    if (map[1] && row.ind === map[1]) return 1;
+    if (row.ind === "전체") return 2;
+    return null; // 다른 치료영역
+  }
+  // 표본 30건 미만은 한 단계 넓은 범주로 취급
+  const effLevel = (row, ta) => { const l = ctxLevel(row, ta); if (l == null) return null; return row.n != null && row.n < 30 ? Math.min(2, l + 1) : l; };
+
+  function rowsFor(slot, key) {
+    const ms = new Set(B.slots[slot]);
+    return B.rows.filter((r) => ms.has(r.m) && r.st === key && BASE_SEG.has(r.seg) && !r.mod && r.st_type === "point");
+  }
+  function durRows(k) {
+    const keyT = TRANS[k], keyP = DUR_STAGE[k];
+    return B.rows.filter((r) => B.slots.dur.includes(r.m) && (r.st === keyT || r.st === keyP) && BASE_SEG.has(r.seg) && !r.mod && r.st_type === "point" && /년|개월|month|year/.test(r.u))
+      .map((r) => ({ ...r, v: /개월|month/.test(r.u) ? r.v / 12 : r.v, u: "년" }));
+  }
+
+  // 문헌 단위 후보 만들기: 같은 문헌의 행 가운데 맥락, 성격, 표본 순으로 대표 행 하나
+  function bySource(rows, ta) {
+    const g = {};
+    rows.forEach((r) => {
+      const lv = effLevel(r, ta);
+      if (lv == null) return;
+      const c = { row: r, src: r.src, name: srcName(r.src), level: lv, rawLevel: ctxLevel(r, ta), nat: natRank(r.nat), model: isModel(r.nat), end: r.end, n: r.n, cited: B.cited.includes(r.src) };
+      const o = g[r.src];
+      if (!o || c.level < o.level || (c.level === o.level && (c.nat < o.nat || (c.nat === o.nat && (c.n || 0) > (o.n || 0))))) g[r.src] = c;
+    });
+    return Object.values(g);
+  }
+
+  function rules(audit) {
+    const R = [
+      { key: "elig", cmp: (a, b) => (a.model ? 1 : 0) - (b.model ? 1 : 0) },
+      { key: "method", cmp: (a, b) => (a.cover ? 0 : 1) - (b.cover ? 0 : 1) },
+      { key: "ctx", cmp: (a, b) => a.level - b.level || (a.n == null ? 1 : 0) - (b.n == null ? 1 : 0) },
+      { key: "nat", cmp: (a, b) => a.nat - b.nat },
+      { key: "recent", cmp: (a, b) => (b.end || 0) - (a.end || 0) },
+      { key: "n", cmp: (a, b) => (b.n || 0) - (a.n || 0) },
+      { key: "cite", cmp: (a, b) => (a.cited ? 0 : 1) - (b.cited ? 0 : 1) },
+    ];
+    if (audit) { const c = R.pop(); R.splice(3, 0, c); }
+    return R;
+  }
+  const decisive = (a, b, R) => { for (const r of R) { if (r.cmp(a, b) !== 0) return r.key; } return null; };
+
+  function ctxPhrase(c, ta) {
+    const map = TA_MAP[ta] || [];
+    if (c.rawLevel === 0) return String(map[0]).replace(/^종양: /, "") + " 세부 구분이 일치하고";
+    if (c.rawLevel === 1) return String(map[1]) + " 치료영역이 일치하고";
+    return "전체 평균 값이고";
+  }
+  function why(win, other, key) {
+    switch (key) {
+      case "elig": return josa(other.name, "은", "는") + " 모델 가정치나 가상 사례 값입니다";
+      case "method": return josa(other.name, "은", "는") + " 전 단계 값이 없어 한 문헌으로 단계를 맞출 수 없습니다";
+      case "ctx": return other.level > win.level ? other.name + "보다 맥락 일치 수준이 높습니다(" + LEVEL_NAME[win.level] + " 대 " + LEVEL_NAME[other.level] + ")" : "같은 수준의 " + other.name + "와 달리 표본 수가 적혀 있습니다";
+      case "nat": return "같은 조건의 " + josa(other.name, "은", "는") + " " + natName[other.nat] + "입니다";
+      case "recent": return "같은 조건의 " + other.name + "보다 자료 기간이 최근(" + win.row.per + ")입니다";
+      case "n": return "같은 조건의 " + other.name + "보다 표본이 큽니다";
+      case "cite": return "국내 증권신고서 인용 실적이 있습니다";
+      default: return "다른 후보와 조건이 같아 먼저 정렬된 값을 썼습니다";
+    }
+  }
+  function loseWhy(c, win, key) {
+    switch (key) {
+      case "elig": return "모델 가정치나 가상 사례 값이라 다른 후보가 있을 때 쓰지 않음";
+      case "method": return "전 단계 값이 없어 방법론 일관성에서 제외";
+      case "ctx": return LEVEL_NAME[c.level] + " 수준이라 맥락 일치에서 밀림";
+      case "nat": return natName[c.nat] + "이라 값의 성격에서 밀림";
+      case "recent": return "일치 수준과 값의 성격은 같고 자료 기간이 더 이름";
+      case "n": return "다른 조건은 같고 표본이 더 작음";
+      case "cite": return "다른 조건은 같고 증권신고서 인용 실적이 없음";
+      default: return "동순위";
+    }
+  }
+
+  /* slot: 'pos' | 'dur', k: 엔진 단계(1~4, dur 은 0~4), ta: rNPV 치료영역, audit: 심사 대응 모드 */
+  function select(slot, k, ta, audit) {
+    let rows, cover;
+    if (slot === "pos") {
+      rows = rowsFor("pos", TRANS[k]);
+      const need = [1, 2, 3, 4].map((j) => TRANS[j]);
+      const all = B.rows.filter((r) => B.slots.pos.includes(r.m) && BASE_SEG.has(r.seg) && !r.mod && r.st_type === "point");
+      cover = (src) => need.every((st) => all.some((r) => r.src === src && r.st === st && ctxLevel(r, ta) != null));
+    } else {
+      rows = durRows(k);
+      cover = () => true;
+    }
+    const cands = bySource(rows, ta).map((c) => ({ ...c, cover: cover(c.src) }));
+    const R = rules(audit);
+    cands.sort((a, b) => { for (const r of R) { const v = r.cmp(a, b); if (v) return v; } return 0; });
+    if (!cands.length) return null;
+    const win = cands[0], second = cands[1];
+    const key = second ? decisive(win, second, R) : null;
+    const lead = josa(win.name, "을", "를") + " 선택했습니다.";
+    const body = ctxPhrase(win, ta) + " 표본이 " + fmtN(win.n) + (second ? "이며, " + why(win, second, key) + "." : "입니다.");
+    const reason = lead + " " + body;
+    const table = cands.slice(0, 6).map((c, i) => ({
+      role: i === 0 ? "선택" : i === 1 ? "차순위" : "제외", src: c.name, id: c.row.id, value: c.row.v, n: c.n, period: c.row.per, nature: c.row.nat,
+      level: LEVEL_NAME[c.level], judge: i === 0 ? [ctxPhrase(c, ta).replace(/하고$|이고$/, ""), natName[c.nat], key === "recent" ? "자료 기간이 가장 최근" : ""].filter(Boolean).join(", ") : loseWhy(c, win, decisive(win, c, R)),
+    }));
+    return { slot, k, key: slot === "pos" ? TRANS[k] : DUR_STAGE[k], selected: win.row, name: win.name, reason, decisiveRule: key, table, audit: !!audit, nCand: cands.length };
+  }
+
+  /* 선택 결과를 엔진 직접 입력 자리(posOv, durOv)로 바꾼다. 내장값과 같으면 비워 둔다.
+     성공확률은 엔진과 같은 계수(posCoef)를 곱하고 상한 0.99, 전임상과 허가심사에는 계수 미적용. */
+  // PoS 출처 지정(신고서 관행: 전임상 자산에 Paul 2010, Takebe 2018 인용). 문헌의 단계 표기가 다르면 아래 대응표로 찾음
+  const FORCE_KEY = { PAUL2010: ["전임상", "1상", "2상", "3상", "허가 신청→출시"], TAKEBE2018: ["전임상→1상"].concat(TRANS.slice(1)) };
+  const FORCE_NAME = { BIO2021: "BIO 2021", PAUL2010: "Paul 2010(모델 가정치)", TAKEBE2018: "Takebe 2018(미국 학계 기원 약물)" };
+  function forced(k, ta, src) {
+    const key = (FORCE_KEY[src] || TRANS)[k];
+    const rows = B.rows.filter((r) => r.src === src && B.slots.pos.includes(r.m) && r.st === key && BASE_SEG.has(r.seg) && !r.mod && r.st_type === "point");
+    if (!rows.length) return null;
+    const lv = (r) => { const l = ctxLevel(r, ta); return l == null ? 9 : l; };
+    rows.sort((a, b) => lv(a) - lv(b) || (b.n || 0) - (a.n || 0));
+    const w = rows[0];
+    return { slot: "pos", k, key: TRANS[k], selected: w, name: srcName(src), reason: josa(FORCE_NAME[src] || srcName(src), "을", "를") + " 사용자가 지정했습니다(" + w.st + ", " + (w.loc || "") + ").", decisiveRule: "user", table: [{ role: "지정", src: srcName(src), id: w.id, value: w.v, n: w.n, period: w.per, nature: w.nat, level: LEVEL_NAME[Math.min(2, lv(w))] || "", judge: "사용자 지정" }], audit: false, nCand: 1, forced: true };
+  }
+  // 엔진과 같은 계수 규칙(rnpv_engine.js phases): 모달리티 계수가 1 미만이면 그 하향 계수, 1 이상이면 max(모달리티, 바이오마커). 전임상과 허가심사는 1
+  const posCoef = (p, k) => (k === 0 || k === 4 ? 1 : p.C < 1 ? p.C : Math.max(p.C, p.D));
+  // PoS 문헌 고정만(자동 선택 없음): 직접 입력하지 않은 칸에 지정 문헌 값 × 엔진 계수. rNPV 앱과 다적응증 추가 적응증에서 사용
+  function fixedPos(S, D, E, src) {
+    const posOv = [null, null, null, null, null], label = [null, null, null, null, null], picks = [];
+    if (!src || !FORCE_KEY[src] && src !== "BIO2021") return null;
+    const Z = JSON.parse(JSON.stringify(S)); Z.posOv = [null, null, null, null, null]; delete Z.addInd;
+    const e = E.compute(Z, D, { noMulti: true });
+    for (let k = 0; k <= 4; k++) {
+      const s = forced(k, S.ta, src);
+      picks[k] = s;
+      if (!s) continue;
+      const p = e.phases[k], c = posCoef(p, k);
+      posOv[k] = Math.min(0.99, s.selected.v * c);
+      label[k] = srcName(src) + " " + s.selected.st + " " + (Math.round(s.selected.v * 1000) / 10) + "%" + (c !== 1 ? " × 계수 " + (Math.round(c * 100) / 100) : "") + " (" + s.selected.ind + ", " + s.selected.id + ")";
+    }
+    return { posOv, label, picks };
+  }
+  function toOverrides(S, D, E, audit, posSrc) {
+    const e = E.compute(S, D);
+    const posOv = [null, null, null, null, null], durOv = [null, null, null, null, null], picks = { pos: [], dur: [] };
+    for (let k = posSrc ? 0 : 1; k <= 4; k++) { // 출처 지정 시에는 전임상 PoS도 그 문헌 값으로
+      const s = (posSrc && forced(k, S.ta, posSrc)) || (k > 0 ? select("pos", k, S.ta, audit) : null);
+      picks.pos[k] = s;
+      if (!s) continue;
+      const p = e.phases[k];
+      if (Math.abs(s.selected.v - p.B) > 1e-9) {
+        posOv[k] = Math.min(0.99, s.selected.v * posCoef(p, k));
+      }
+    }
+    for (let k = 1; k <= 4; k++) {
+      const s = select("dur", k, S.ta, audit);
+      picks.dur[k] = s;
+      if (s && Math.abs(s.selected.v - e.phases[k].H) > 1e-9) durOv[k] = s.selected.v;
+    }
+    return { posOv, durOv, picks };
+  }
+
+  // 단순 후보 목록(로열티, 선급금 비중, 가치 배분, 출시 곡선, 할인율)
+  const candidates = (slot) => B.rows.filter((r) => B.slots[slot].includes(r.m)).map((r) => ({ ...r, name: srcName(r.src) }));
+
+  const api = { select, toOverrides, fixedPos, posCoef, FORCE_KEY, FORCE_NAME, candidates, srcName, josa, TA_MAP, TRANS, meta: B.meta, sources: B.sources };
+  if (isNode) module.exports = api; else root.LIT = api;
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>
@@ -1350,7 +1571,7 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
         aRow("posD" + k, "개발", nm + " 바이오마커 계수", "배", p.D, "", p.D, 1, "", `바이오마커 ${S.bioSel} PoS ÷ 전체평균 PoS(n=${bioN[k - 1] || "미공개"})`, "", "x", { noOv: true });
       }
       const pb = aR["posB" + k], pc = aR["posC" + k], pd = aR["posD" + k];
-      aRow("pos" + k, "개발", nm + " PoS(다음 단계 전환확률)", "%", F(`MIN(0.99,F${pb}*IF(F${pc}<1,F${pc},MAX(F${pc},F${pd})))`, p.E), S.posOv[k], p.G, k === 0 ? 3 : posSrc, "", "산출값", "모달리티 계수가 1 미만이면 치료영역 값 × 모달리티 계수(하향 보정은 항상 반영), 1 이상이면 치료영역 값 × max(모달리티 계수, 바이오마커 계수). 상한 99%. 계수 곱은 모달리티, 바이오마커, 치료영역이 서로 독립이라는 모델 가정에 따른 결합이며 원문 통계가 아님", "pct");
+      aRow("pos" + k, "개발", nm + " PoS(다음 단계 전환확률)", "%", F(`MIN(0.99,F${pb}*IF(F${pc}<1,F${pc},MAX(F${pc},F${pd})))`, p.E), S.posOv[k], p.G, k === 0 ? 3 : posSrc, "", "산출값", "모달리티 계수가 1 미만이면 치료영역 값 × 모달리티 계수(하향 보정은 항상 반영), 1 이상이면 치료영역 값 × max(모달리티 계수, 바이오마커 계수). 상한 99%. 계수 곱은 모달리티, 바이오마커, 치료영역이 서로 독립이라는 모델 가정에 따른 결합이며 원문 통계가 아님" + (S.posLit && S.posLit[k] && has(S.posOv[k]) ? ". 직접 수정값은 PoS 문헌 고정: " + S.posLit[k] : ""), "pct");
       aRow("dur" + k, "개발", nm + " 기간", "년", p.H, S.durOv[k], p.J0, k === 0 ? 3 : 1, "", k === 0 ? "실측(ERG)" : (/기간/.test(TA[18] || "") ? "대리값: " + TA[18] : "실측"), "", "yr");
       aRow("costB" + k, "개발", nm + " 비용 기준값(" + COST[1] + ")", "$mm", COST[2 + k], "", COST[2 + k], 3, "", "모델 파라미터(치료영역 평균, 시험 설계 미반영)" + (COST[1] !== S.ta ? ", 대리값(" + COST[1] + " 비용 사용)" : ""), (TA[18] && /비용/.test(TA[18]) ? TA[18] : "치료영역 비용 매핑: " + TA[15]) + (k === 3 ? ". ASPE 3상 평균은 시험 1건 약 293명 기준이라 무작위 확증 시험에는 낮을 수 있음(Hsiue 2020 활성대조 중앙값 $67.6M, PMID 32114790)" : ""), "usd", { noOv: true });
       aRow("cost" + k, "개발", nm + " 비용", "$mm", F(`F${aR["costB" + k]}*${IN("costFactor")}`, p.K), S.costOv[k], p.M, 3, "", "산출값", "기준값 × 개발비 배수(입력 시트)" + (k === 3 && S.p3 && S.p3.n > 0 ? `. 직접 수정값은 단계형 입력 3상 설계(${S.p3.design}, ${S.p3.n}명 × ${S.p3.trials || 1}건 × $93,145 × 1.3)` : ""), "usd");
@@ -2010,7 +2231,21 @@ const KIND = {
 function trim(s) { return s.indexOf(".") >= 0 ? s.replace(/0+$/, "").replace(/\.$/, "") : s; }
 
 // ---------------------------------------------------------------- state
-let S = E.defaults(D);
+// PoS 출처: 내장값(치료영역 PoS × 계수) 또는 문헌 고정(신고서 관행). 문헌 값에도 엔진과 같은 모달리티·바이오마커 계수를 곱함
+const POS_SRC_DEF = "내장값(치료영역)";
+const POS_SRC_R = { "BIO 2021": "BIO2021", "Paul 2010": "PAUL2010", "Takebe 2018": "TAKEBE2018" };
+const E_RAW = { compute: E.compute.bind(E), PHASES: E.PHASES };
+window.RNPV_POSFIX = (Z, DD) => { const src = POS_SRC_R[Z.posSrc]; return src ? LIT.fixedPos(Z, DD, E_RAW, src) : null; };
+// 직접 입력하지 않은 PoS 칸에 문헌 값을 넣은 사본(엑셀 내보내기와 계산이 같은 값을 쓰도록)
+function litS(X) {
+  if (!X || !POS_SRC_R[X.posSrc] || X.__lit) return X;
+  const Y = JSON.parse(JSON.stringify(X)), f = window.RNPV_POSFIX(Y, D);
+  Y.posLit = [null, null, null, null, null]; Y.__lit = true;
+  if (f) for (let k = 0; k < 5; k++) if (!has(X.posOv[k]) && f.posOv[k] != null) { Y.posOv[k] = f.posOv[k]; Y.posLit[k] = f.label[k]; }
+  return Y;
+}
+{ const c1 = E.compute; E.compute = function (X, DD, o) { return c1.call(this, litS(X), DD, o); }; }
+let S = E.defaults(D); S.posSrc = POS_SRC_DEF;
 let R = null;
 const getP = (o, p) => p.reduce((a, k) => (a == null ? a : a[k]), o);
 const setP = (o, p, v) => { let a = o; for (let i = 0; i < p.length - 1; i++) a = a[p[i]]; a[p[p.length - 1]] = v; };
@@ -2034,6 +2269,7 @@ function mergeDefaults(x) {
   m.comparator = x && typeof x.comparator === "string" ? x.comparator : "";
   m.regRisk = x && typeof x.regRisk === "string" ? x.regRisk : "";
   m.p3 = x && x.p3 && typeof x.p3 === "object" && x.p3.design ? clone(x.p3) : null;
+  m.posSrc = x && POS_SRC_R[x.posSrc] ? x.posSrc : POS_SRC_DEF;
   m.addInd = x && Array.isArray(x.addInd) ? clone(x.addInd).filter((a) => a && typeof a === "object").slice(0, 3) : []; // 다적응증(추가 적응증 최대 3개)
   customSync(m);
   return m;
@@ -2447,6 +2683,7 @@ function buildInputs() {
       inputField(["costOv", k], "usd", "ov", { bench: (r) => r.phases[k].K, min: 0, aria: nm + " 비용 ($mm)", noUnit: true }));
   });
   b.append(g1);
+  b.append(row("PoS 출처", "내장값 = 치료영역 PoS × 계수. 문헌을 지정하면 직접 입력하지 않은 칸에 그 문헌 값 × 같은 계수를 넣음(신고서 관행, 전임상 자산은 Paul 2010, Takebe 2018 인용 사례)", selectField(["posSrc"], [POS_SRC_DEF].concat(Object.keys(POS_SRC_R)))));
   b.append(row("비용 조정계수", "기본 1.3 = ASPE 2018 USD를 2026년 물가로 근사(미국 CPI 약 +30%). CMC 미포함", inputField(["costFactor"], "fac", "val", { min: 0 })));
   { const d = document.createElement("details"); d.className = "mini"; d.innerHTML = `<summary>보정 PoS 계산 근거</summary>`; d.append(noteEl("phaseNote")); b.append(d); }
 
@@ -3004,7 +3241,7 @@ function localDate() { const d = new Date(), p = (x) => String(x).padStart(2, "0
 function exportXlsx() {
   if (!R) return;
   let bytes;
-  try { const ds = localDate(); bytes = RNPV_XLSX.build(S, D, R, { dateStr: ds, appVer: APP_VER, date: new Date() }); saveFile(RNPV_XLSX.fileName(S, ds), bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); }
+  try { const ds = localDate(); bytes = RNPV_XLSX.build(litS(S), D, R, { dateStr: ds, appVer: APP_VER, date: new Date() }); saveFile(RNPV_XLSX.fileName(S, ds), bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); }
   catch (e) { console.error(e); toast("엑셀 파일을 만들지 못했습니다."); }
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2600); }
@@ -3188,7 +3425,7 @@ function openWizard(mode) {
 function wzApply() {
   if (!WZ || !wzReady(WZ.W)) return false;
   const keepPatent = has(WZ.W.patentExpiry) ? WZ.W.patentExpiry : S.patentExpiry;
-  S = mergeDefaults(Object.assign(clone(WZ.W), { patentExpiry: keepPatent }));
+  S = mergeDefaults(Object.assign(clone(WZ.W), { patentExpiry: keepPatent }, S.posSrc ? { posSrc: S.posSrc } : {}));
   customSync(S); syncForm(); runNow(); persistDraft();
   return true;
 }
