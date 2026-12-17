@@ -3812,7 +3812,7 @@ async function nlSample() {
   try { if (window.claude && claude.use) NL_SAMPLE = (await Promise.race([claude.use("sample"), new Promise((r) => setTimeout(() => r(null), 12000))])) || null; } catch (e) { NL_SAMPLE = null; }
   return NL_SAMPLE;
 }
-const NL_HASPOS = typeof POS_SRC_R !== "undefined";
+const NL_HASPOS = WZ_LO ? !!(typeof LO_LISTS !== "undefined" && LO_LISTS.posSrc) : typeof POS_SRC_R !== "undefined"; // rNPV: S.posSrc, 기술이전: S.lo.posSrc
 const NL_LO_KEYS = WZ_LO ? ["loTarget", "loType", "loScope", "loLe", "loLr", "loLevel"] : [];
 const NL_LABEL = { name: "자산 이름", indication: "적응증", ta: "치료영역(PoS 범주)", modality: "모달리티", stage: "개발 단계", progress: "현재 단계 진행률", biomarker: "대상 바이오마커", bioSel: "바이오마커 환자선별", line: "치료 차수",
   entryOrder: "시장 진입 순서", nComp: "경쟁군 제품 수", diff: "차별화 수준", classShare: "계열 점유율", usPrice: "미국 연간 약가", dur: "연간 투여 기간", patentExpiry: "물질특허 만료연도", orphan: "희귀의약품 지정",
@@ -3827,6 +3827,7 @@ function nlGet(W, k) {
   if (k === "dur") return W.reg.US.dur;
   if (k === "academic") return WZ_LO ? W.lo.academic : W.lic.academic;
   if (k === "loTarget") return W.lo.targetStage;
+  if (k === "posSrc") return WZ_LO ? W.lo.posSrc : W.posSrc;
   if (NL_LOL[k]) return W.lo[NL_LOL[k][0]];
   return W[k];
 }
@@ -3835,6 +3836,7 @@ function nlSet(W, k, v) {
   if (k === "dur") { for (const g of E.REGIONS) W.reg[g].dur = v; return; }
   if (k === "academic") { if (WZ_LO) W.lo.academic = v || 0; else W.lic.academic = v || 0; return; }
   if (k === "loTarget") { W.lo.targetStage = v; return; }
+  if (k === "posSrc") { if (WZ_LO) W.lo.posSrc = v; else W.posSrc = v; return; }
   if (NL_LOL[k]) { W.lo[NL_LOL[k][0]] = v; return; }
   if (k === "indication") { nlPickInd(W, v); return; }
   W[k] = v;
@@ -3859,7 +3861,7 @@ function nlAllowed(W, k) {
     case "bioSel": case "orphan": return ["예", "아니오"];
     case "line": return D.lists["치료 차수"];
     case "diff": return D.lists["차별화"];
-    case "posSrc": return NL_HASPOS ? [POS_SRC_DEF].concat(Object.keys(POS_SRC_R)) : null;
+    case "posSrc": return !NL_HASPOS ? null : WZ_LO ? LO_LISTS.posSrc : [POS_SRC_DEF].concat(Object.keys(POS_SRC_R));
     case "dur": return NL_DUR;
     default: return NL_LOL[k] ? NL_LOL[k][1] : null;
   }
@@ -4074,7 +4076,7 @@ function nlBuild(text, raw, method) {
   for (const u of (Array.isArray(raw && raw.unused) ? raw.unused : [])) if (typeof u === "string" && u.trim()) unused.push(u.trim().slice(0, 160));
   const out = raw && raw.scope === "out" ? String(raw.scopeReason || "신약 후보의 적응증별 가치를 계산하는 도구입니다.") : "";
   const unknown = raw && typeof raw.unknownDisease === "string" && raw.unknownDisease.trim() ? raw.unknownDisease.trim().slice(0, 60) : "";
-  if (WZ_LO && !W.lo.targetStage) W.lo.targetStage = null;
+  if (WZ_LO && !src.loTarget) W.lo.targetStage = null; // 기술이전 목표 단계는 문장에 없으면 되묻는다(기본값 쓰지 않음)
   return { text, method, W, src, unused, asks, out, unknown, acad: src.academic ? "있음" : null };
 }
 
@@ -4214,7 +4216,7 @@ function nlToWizard() {
   const P = NL; if (!P) return;
   const W = clone(P.W); for (const a of W.addInd) delete a.quote;
   W.nl = nlStamp(P);
-  if (P.src.posSrc && NL_HASPOS) S.posSrc = W.posSrc; // wzApply가 S.posSrc를 유지하므로 미리 맞춤
+  if (P.src.posSrc && NL_HASPOS && !WZ_LO) S.posSrc = W.posSrc; // wzApply가 S.posSrc를 유지하므로 미리 맞춤
   WZ = { step: 0, W, fresh: true, poolAsked: true, acadAns: P.acad };
   if (!W.indication && P.unknown) { WZ.grp = WZ_GRP_CUST; W.custom = { name: P.unknown, ta: null, basis: null, pool: { US: null, EU: null, KR: null }, seg: null, elig: null, treat: null, src: "" }; }
   else { const e0 = W.indication && D.epi.find((r) => r[0] === W.indication); WZ.grp = e0 ? e0[1] : null; }
@@ -4234,7 +4236,12 @@ function nlRows(X) {
     return { k, ik: NL_IK[k] || null, label: NL_LABEL[k] || k, val: nlFmt(k, s.val), now: nlFmt(k, now), kind: changed ? "확인 후 변경" : s.kind, note: [s.quote ? "“" + s.quote + "”" : "", s.note].filter(Boolean).join(" ") };
   });
 }
-if (window.RNPV_XLSX && !RNPV_XLSX.__nl) { const b0 = RNPV_XLSX.build; RNPV_XLSX.build = function (X, DD, RR, meta) { if (X && X.nl) X = Object.assign({}, X, { nl: Object.assign({}, X.nl, { rows: nlRows(X) }) }); return b0.call(this, X, DD, RR, meta); }; RNPV_XLSX.__nl = true; }
+// 기술이전 앱은 체결 시점으로 옮긴 자산(X)으로 엑셀을 만든다: 입력 경로는 사용자가 확인한 S 기준으로 적고, X에서 값이 바뀐 항목은 따로 표시
+if (window.RNPV_XLSX && !RNPV_XLSX.__nl) { const b0 = RNPV_XLSX.build; RNPV_XLSX.build = function (X, DD, RR, meta) {
+  const base = WZ_LO && typeof S !== "undefined" && S && S.nl ? S : X;
+  if (X && base && base.nl) { const rows = nlRows(base); if (rows && base !== X) for (const r of rows) if (JSON.stringify(nlGet(X, r.k) ?? null) !== JSON.stringify(nlGet(base, r.k) ?? null)) { r.kind += ", 체결 시점 기준 변환"; r.note = [r.note, "엑셀에는 기술이전 체결 시점 기준 값 " + nlFmt(r.k, nlGet(X, r.k)) + " 반영"].filter(Boolean).join(". "); }
+    X = Object.assign({}, X, { nl: Object.assign({}, base.nl, { rows }) }); }
+  return b0.call(this, X, DD, RR, meta); }; RNPV_XLSX.__nl = true; }
 </script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
 
