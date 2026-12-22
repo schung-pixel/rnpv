@@ -462,6 +462,7 @@ body::before { display: none; }
 .wz-def { margin: 8px 0 0; font-size: 12.5px; color: var(--sub); } .wz-q.warn .wz-def { color: var(--bad); }
 .wz-chips { display: flex; flex-wrap: wrap; gap: 6px; } .wz-chips.col { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .wz-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); cursor: pointer; text-align: left; min-height: 36px; justify-content: center; }
+.wz-rec { font-style: normal; font-size: 11px; font-weight: 600; margin-left: 4px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--wz-on); color: var(--wz-on); white-space: nowrap; }
 .wz-opt:hover { border-color: var(--band-sub); } .wz-opt .t { font-size: 13.5px; font-weight: 500; } .wz-opt .s { font-size: 12px; color: var(--muted); }
 .wz { --wz-on: #26215C; }
 :root[data-theme="dark"] .wz { --wz-on: #AFA9EC; }
@@ -1784,8 +1785,10 @@ window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev
     const poolRaw = (rg) => (R.basis === "연간 발생" ? EP[3 + ki[rg]] : EP[6 + ki[rg]]);
     kRow("pool", "환자 풀(" + R.basis + ")", "명", (rg) => ({ bench: reg[rg].poolB, ov: O[rg].pool, applied: reg[rg].pool, fmt: "int" }), epiSrc,
       CUST ? "사용자 입력" + (RG.some((rg) => !isNum(poolRaw(rg))) ? "(비운 지역은 0)" : "") : RG.some((rg) => !isNum(poolRaw(rg))) ? "실측(자료 없는 지역은 0)" : "실측", CUST ? EP[20] : "적응증 비고는 출처 시트 참조");
+    // 단계형 입력의 추천값을 쓴 경우 환자군과 문헌을 비고에 남김
+    const wzEligNote = () => { const v = O.US.setting, f = typeof window !== "undefined" && window.wzEligPick, p = f && RG.every((rg) => O[rg].setting === v) ? f(S.indication, v) : null; return p ? `. 적용값: ${p.t}${p.src ? ", " + p.src : ""}` : ""; };
     kRow("setting", "세팅 비율", "%", (rg) => ({ bench: reg[rg].settingB, ov: O[rg].setting, applied: reg[rg].setting, fmt: "pct" }), CUST ? "사용자 입력" : "14, 15, 16, 31",
-      S.setting === "전체 환자" ? "전체 환자 선택(100%)" : CUST ? "사용자 입력(대상 비율)" : "실측" + (RG.some((rg) => reg[rg].settingMiss) ? "(자료 없는 지역은 0)" : ""), EP[9] ? "정의: " + EP[9] : "");
+      S.setting === "전체 환자" ? "전체 환자 선택(100%)" : CUST ? "사용자 입력(대상 비율)" : "실측" + (RG.some((rg) => reg[rg].settingMiss) ? "(자료 없는 지역은 0)" : ""), (EP[9] ? "정의: " + EP[9] : "") + wzEligNote());
     kRow("recur", "재발 가산 비율", "%", (rg) => ({ bench: reg[rg].recurB, ov: O[rg].recur, applied: reg[rg].recur, fmt: "pct" }), 30,
       S.setting === "전체 환자" ? "전체 환자 선택(0)" : "실측 조합(국소 비율 × 재발률)", EP[25] || "");
     kRow("bio", "바이오마커 양성률", "%", (rg) => ({ bench: reg[rg].bioB, ov: O[rg].bio, applied: reg[rg].bio, fmt: "pct" }), S.biomarker === "없음" ? "" : 18,
@@ -3435,6 +3438,57 @@ const WZ_GROUPS = ["고형암", "혈액암", "신경퇴행"];
 const WZ_IO = "항암-면역항암(IO)";
 const WZ_MODG = [["잘 모름", ["미적용"]], ["저분자 화합물", ["저분자(Small molecule)"]], ["단백질과 항체", ["펩타이드", "단백질", "단일클론항체(mAb)", "ADC"]], ["핵산", ["siRNA/RNAi", "안티센스"]], ["세포와 유전자", ["유전자치료", "CAR-T"]], ["백신", ["백신"]]];
 const WZ_TAG = [["항암", ["항암-고형암", "항암-혈액암", "항암-면역항암(IO)", "항암-전체"]], ["비항암 주요 영역", ["신경질환", "정신질환", "대사질환", "내분비", "심혈관", "자가면역", "알레르기", "호흡기", "소화기(비IBD)", "감염질환", "안과", "혈액질환", "비뇨기"]], ["특수 범주", ["희귀질환(비항암)", "만성 고유병률 질환", "기타"]]];
+// 유병 기준 질환의 대상 환자 비율 추천값(4번 화면). v = 유병 환자 중 비율, rec = 추천(내장 역학표의 세팅 정의와 같은 환자군).
+// 바이오마커 양성률, 치료 차수, 진단율과 치료율은 엔진이 따로 곱하므로 이 비율에 넣지 않음. "계산"은 초록에 실린 수로 나눈 값
+const WZ_ALL = (sub) => ({ v: 1, t: "전체 환자", sub, src: "" });
+const WZ_ELIG = {
+  "알츠하이머병(AD)": { list: [
+    { v: 0.504, t: "경증 치매", sub: "초기 병기를 겨냥한 약(항아밀로이드 항체 등)", src: "미국 Framingham 코호트 유병 환자 중 경증 50.4%(PMID 33361590)", rec: true },
+    { v: 0.807, t: "경증과 중등증 치매", sub: "인지기능 증상 치료제", src: "같은 코호트 경증 50.4%와 중등증 30.3%의 합(PMID 33361590)" },
+    { v: 0.446, t: "초조 증상 동반", sub: "치매 초조 증상 치료제", src: "미국 전자의무기록 치매 환자 중 44.6%(PMID 30430642)" }, WZ_ALL("병기 구분 없이 모두")],
+    note: "내장 환자 수는 치매 단계만 센 값이라 경도인지장애 환자는 빠져 있습니다. 아밀로이드 양성 여부는 아래 바이오마커 질문에서 고르세요." },
+  "파킨슨병(PD)": { list: [
+    { v: 0.357, t: "운동 동요 동반", sub: "레보도파 약효 소진을 줄이는 약", src: "메타분석 환자 3,346명 중 1,194명, 35.7%(PMID 40451127)", rec: true },
+    { v: 0.245, t: "파킨슨병 치매 동반", sub: "인지기능 저하 치료제", src: "체계적 문헌고찰 24.5%(PMID 16041803)" }, WZ_ALL("병기 구분 없이 모두")],
+    note: "초기 환자만 대상인 약(질병조절제 등)은 유병 환자 중 초기 비율을 확인할 문헌을 찾지 못해 추천값이 없습니다. 근거 자료의 비율을 직접 넣으세요." },
+  "근위축성측삭경화증(ALS)": { list: [
+    Object.assign(WZ_ALL("병기 제한 없이 쓰는 약"), { rec: true }),
+    { v: 0.402, t: "임상시험 선정기준 충족", sub: "허가 범위가 임상 선정기준만큼 좁을 때", src: "신규 환자 2,904명에 임상 38건의 선정기준을 적용한 평균 제외율 59.8%를 뺀 값(PMID 30626653). 시험별 제외율은 14~95%로 폭이 큼" }],
+    note: "SOD1 변이 환자만 대상이면 전체 환자를 고르고 아래 바이오마커 질문에서 SOD1을 고르세요." },
+  "헌팅턴병(Huntington disease)": { list: [
+    Object.assign(WZ_ALL("증상이 나타난 환자 모두"), { rec: true }),
+    { v: 0.683, t: "초기 병기", sub: "초기 환자만 대상인 약", src: "Enroll-HD 초기 7,441명, 중기 2,330명, 후기 1,120명에서 계산(DOI 10.1212/wnl.0000000000202019)" },
+    { v: 0.43, t: "무도증 약물치료 대상", sub: "무도증 증상 치료제", src: "유럽 REGISTRY 1,569명 중 무도증이 투약 사유인 환자 43.0%(DOI 10.1136/jnnp.2010.222687.2)" }] },
+  "다발경화증(MS)": { list: [
+    { v: 0.79, t: "재발완화형", sub: "대부분의 질병조절제", src: "독일 2017년 유병률 10만 명당 재발완화형 183, 이차진행형 34, 일차진행형 14에서 계산(PMID 35158442)", rec: true },
+    { v: 0.15, t: "이차진행형", sub: "이차진행형 치료제", src: "같은 자료에서 계산(PMID 35158442). 등록자료에서 실제보다 적게 잡히는 경향" },
+    { v: 0.06, t: "일차진행형", sub: "일차진행형 치료제", src: "같은 자료에서 계산(PMID 35158442)" }, WZ_ALL("아형 구분 없이 모두")],
+    note: "내장 역학표의 85%는 진단 시점 기준입니다. 이 계산은 유병 환자를 세므로 유병 환자 기준 비율을 추천합니다." },
+  "척수성근위축증(SMA)": { list: [
+    Object.assign(WZ_ALL("유형 구분 없이 모두"), { rec: true }),
+    { v: 0.197, t: "1형", sub: "영아기 발병 환자", src: "9개국 환자 2,188명 중 19.7%(PMID 42983461)" },
+    { v: 0.774, t: "2형과 3형", sub: "늦게 발병한 환자", src: "같은 자료 2형 41.8%와 3형 35.6%의 합(PMID 42983461)" }] },
+  "전측두엽치매(FTD)": { list: [
+    Object.assign(WZ_ALL("아형 구분 없이 모두"), { rec: true }),
+    { v: 0.54, t: "행동변이형", sub: "행동변이형만 대상인 약", src: "유럽 신규 환자 중 행동변이형 107명, 원발진행실어증 76명, 루게릭병 동반 15명에서 계산(PMID 36716024). 유병 환자 비율은 다를 수 있음" },
+    { v: 0.384, t: "원발진행실어증", sub: "언어장애형만 대상인 약", src: "같은 자료에서 계산(PMID 36716024)" }],
+    note: "유전자 변이 환자만 대상이면 전체 환자를 고르고 아래 바이오마커 질문에서 고르세요." },
+  "진행핵상마비(PSP)": { list: [
+    Object.assign(WZ_ALL("아형 구분 없이 모두"), { rec: true }),
+    { v: 0.42, t: "리처드슨형", sub: "리처드슨형만 대상인 약", src: "6개국 환자 892명 중 처음 판정 42%(PMID 40339436). 전체 의무기록을 반영하면 75%" }] },
+  "다계통위축증(MSA)": { list: [Object.assign(WZ_ALL("아형 구분 없이 모두"), { rec: true })],
+    note: "파킨슨형 비율은 미국 60%(PMID 24337696), 일본 16.2%(PMID 16828805)로 나라마다 크게 다르고 한국 값은 확인하지 못해 추천하지 않습니다. 한 아형만 대상이면 직접 넣으세요." },
+};
+// 지금 비율이 추천 목록의 값이면 그 항목(화면 출처 문구, 엑셀 비고에 사용)
+function wzEligPick(ind, v) { const L = WZ_ELIG[ind]; return (L && has(v) && L.list.find((o) => Math.abs(o.v - v) < 1e-9)) || null; }
+window.wzEligPick = wzEligPick;
+// 치료 차수 카드의 보조 문구: 1차 치료 환자 중 그 차수까지 오는 비율(내장 역학표, 없으면 모델 기본값)
+function wzLineSub(ep, v) {
+  if (v !== "2차" && v !== "3차 이상") return WZ_LINE[v];
+  const a = has(ep[14]) ? ep[14] : D.gen[0], b = has(ep[15]) ? ep[15] : D.gen[1], third = v !== "2차";
+  const asm = !has(ep[14]) || (third && !has(ep[15]));
+  return `${WZ_LINE[v]}. 1차 치료 환자의 약 ${Math.round((third ? a * b : a) * 100)}%${asm ? "(일부 가정값)" : ""}`;
+}
 function isCustomInd(ind) { return String(ind || "").startsWith(WZ_CP); }
 function customRow(c) {
   const p = c.pool || {}, v = [p.US ?? null, p.EU ?? null, p.KR ?? null], z = [null, null, null], prev = c.basis === "유병";
@@ -3535,7 +3589,7 @@ function wzChips(opts, cur, pick, cls) {
   for (const o of opts) {
     const b = document.createElement("button"); b.type = "button"; b.className = "wz-opt"; b.setAttribute("role", "radio");
     const on = o.v === cur; b.setAttribute("aria-checked", on ? "true" : "false");
-    b.innerHTML = `<span class="t">${esc(o.label ?? o.v)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ""}`;
+    b.innerHTML = `<span class="t">${esc(o.label ?? o.v)}${o.rec ? ` <em class="wz-rec">추천</em>` : ""}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ""}`;
     b.onclick = () => { pick(o.v); wzRender(); };
     g.append(b);
   }
@@ -3709,10 +3763,12 @@ function wzRender() {
         bs === "5년 유병/유병" && ep && ep[1] !== "신경퇴행" ? "암을 유병 기준으로 세면 세팅과 치료기간 정의가 맞지 않아 과대평가될 수 있습니다." : "");
       if (wzPrevNonOnc(W)) {
         const g = document.createElement("div");
-        g.append(wzChips([0.1, 0.2, 0.3, 0.5].map((v) => ({ v, label: Math.round(v * 100) + "%" })), W.reg.US.setting, (v) => { for (const rg of E.REGIONS) W.reg[rg].setting = v; }));
+        const el = WZ_ELIG[W.indication] || { list: [] }, cur = W.reg.US.setting, pk = wzEligPick(W.indication, cur);
+        g.append(wzChips(el.list.map((o) => ({ v: o.v, label: `${o.t} ${trim((o.v * 100).toFixed(1))}%`, sub: o.sub, rec: o.rec })), pk ? pk.v : null, (v) => { for (const rg of E.REGIONS) W.reg[rg].setting = v; }, "col"));
         const n2 = wzNum(W.reg.US.setting, { pct: true, unit: "% 직접 입력", min: 0, max: 1, ph: "필수", aria: "적격성 비율" }, (v) => { for (const rg of E.REGIONS) W.reg[rg].setting = v; }); n2.style.marginTop = "8px"; g.append(n2);
-        const q = wzQ(body, "유병 환자 중 이 약을 쓸 수 있는 환자 비율은?", "예: 알츠하이머 항아밀로이드 항체는 경도인지장애와 경증 치매, 아밀로이드 양성 환자만 대상입니다. 병기, 진단 확인, 금기를 반영한 비율을 넣으세요.", g,
-          has(W.reg.US.setting) ? "" : "필수 항목입니다. 비우면 유병 환자 전체를 대상으로 계산해 크게 과대평가됩니다.");
+        const q = wzQ(body, "유병 환자 중 이 약을 쓸 수 있는 환자 비율은?", "이 약이 겨냥하는 환자군을 고르세요. 잘 모르면 '추천'을 고르면 됩니다. 병기, 아형, 동반 증상만 반영하고, 바이오마커 양성률과 진단율, 치료율은 따로 곱하므로 넣지 마세요.", g,
+          !has(cur) ? "필수 항목입니다. 비우면 유병 환자 전체를 대상으로 계산해 크게 과대평가됩니다." : !pk ? "직접 입력한 비율입니다. 근거 자료를 따로 남겨 두세요." : pk.src ? "근거: " + pk.src : "유병 환자 전체를 대상으로 계산합니다.");
+        if (el.note) { const p = document.createElement("p"); p.className = "wz-help"; p.style.margin = "8px 0 0"; p.textContent = el.note; q.append(p); }
         q.classList.toggle("warn", !has(W.reg.US.setting));
       } else {
         wzQ(body, "어떤 환자 집단을 대상으로 하나요?", "", wzChips([{ v: "표 정의 세팅", label: "표준 세팅", sub: ep && ep[9] ? ep[9] : "적응증 자료의 정의" }, { v: "전체 환자", label: "전체 환자", sub: "병기 구분 없이 모두" }], W.setting, (v) => { W.setting = v; }, "col"), "잘 모르면 표준 세팅을 고르세요.");
@@ -3721,7 +3777,10 @@ function wzRender() {
     const bl = biomAllowed(W.indication);
     if (bl.length > 1) wzQ(body, "특정 바이오마커가 있는 환자만 대상인가요?", "예: HER2 양성, EGFR 변이. 대상 환자 수에 양성률이 곱해집니다.", wzChips(bl.map((v) => ({ v, label: v === "없음" ? "없음(전체 환자)" : v })), W.biomarker, (v) => { W.biomarker = v; if (v !== "없음") W.bioSel = "예"; }, "wrap"));
     else wzQ(body, "바이오마커", "", null, cust ? "목록에 없는 질환은 바이오마커 양성률 자료가 없습니다. 특정 환자만 대상이면 위 비율에 반영하세요." : "이 적응증에는 등록된 바이오마커가 없어 전체 환자를 대상으로 계산합니다.");
-    wzQ(body, "몇 번째 치료로 쓰나요?", "뒤 차수일수록 그 단계까지 오는 환자가 줄어듭니다.", wzChips(D.lists["치료 차수"].map((v) => ({ v, sub: WZ_LINE[v] })), W.line, (v) => { W.line = v; WZ.lineSet = true; }, "col"),
+    const neuro = !!(ep && ep[1] === "신경퇴행"), noLine = neuro || (cust && !String(c.ta).startsWith("항암"));
+    wzQ(body, "몇 번째 치료로 쓰나요?", noLine ? "차수에 따라 환자를 나누지 않는 질환이면 '해당 없음'을 고르세요. 다른 차수를 고르면 대상 환자가 한 번 더 줄어듭니다."
+      : "임상시험 선정기준의 이전 치료 횟수에 맞추세요. 이전 치료가 없는 환자면 1차, 1회면 2차, 2회 이상이면 3차 이상입니다. 뒤 차수일수록 그 단계까지 오는 환자가 줄어듭니다.",
+      wzChips(D.lists["치료 차수"].map((v) => ({ v, sub: ep && !noLine ? wzLineSub(ep, v) : WZ_LINE[v], rec: neuro && v === "해당 없음" })), W.line, (v) => { W.line = v; WZ.lineSet = true; }, "col"),
       cust && W.line !== "해당 없음" && W.line !== "1차" ? "목록에 없는 질환은 차수 전환율 자료가 없어 모델 기본 전환율을 씁니다." : "");
     if (cust) {
       wzQ(body, "대상 환자 중 실제로 약물 치료를 받는 비율은?", "진단받고도 치료를 받지 않는 환자를 빼는 비율입니다. 목록 질환은 문헌값(항암 70%대, 신경퇴행 80% 안팎)을 씁니다.",
