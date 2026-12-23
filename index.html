@@ -1812,7 +1812,7 @@ window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev
     kRow("target", "대상 환자 수", "명", (rg) => ({ bench: F(tgt(rg), reg[rg].targetB), ov: O[rg].target, applied: reg[rg].target, fmt: "int" }), "", "산출값", "환자 풀 × (세팅 + 재발 가산) × 바이오마커 × 차수 도달 × 급여");
     kRow("treat", "치료율", "%", (rg) => ({ bench: reg[rg].treatB, ov: O[rg].treat, applied: reg[rg].treat, fmt: "pct" }), CUST ? "사용자 입력" : NONC ? "40, 42" : "38, 43", CUST ? "사용자 입력" : (NONC ? "문헌 추정" : "실측 또는 문헌 추정") + (RG.some((rg) => reg[rg].treatMiss) ? "(자료 없는 지역은 0)" : ""), !CUST ? "지역별 근거, 다른 나라 값을 쓴 이유, 빈칸 사유는 출처 시트의 적응증 비고 참조" : "");
     // 단계형 입력의 추천 계열을 쓴 경우 계열 이름과 문헌을 비고에 남김
-    const wzClsNote = () => { const f = typeof window !== "undefined" && window.wzClassPick, p = f ? f(S.indication, RG.map((rg) => reg[rg].cls)) : null; return p ? `. 적용값: ${p.t}${p.src ? ", " + p.src : ""}` : ""; };
+    const wzClsNote = () => { const f = typeof window !== "undefined" && window.wzClassPick, p = f ? f(S.indication, RG.map((rg) => O[rg].cls)) : null, own = p ? RG.filter((rg, i) => p.r[i] == null && reg[rg].cls > 0) : []; return p ? `. 적용값: ${p.t}${p.src ? ", " + p.src : ""}${own.length ? ". " + own.map((rg) => ({ US: "미국", EU: "유럽", KR: "한국" }[rg])).join(", ") + "은 직접 입력값" : ""}` : ""; };
     kRow("cls", "계열 점유율", "%", (rg) => ({ bench: F(classF, reg[rg].clsB), ov: O[rg].cls, applied: reg[rg].cls, fmt: "pct" }), "", "사용자 입력", "비우면 입력 시트의 계열 점유율을 씀. 0은 자료가 없어 비워 둔 지역" + wzClsNote());
     kRow("share", "피크 시장 점유율", "%", (rg) => ({ only: F(`IF(${A.abs("E" + aR.share)}="",MIN(0.9,${AF("entry")}*${AF("diff")})*${RC[rg][2]}${kR.cls},${AF("share")})`, reg[rg].share), fmt: "pct" }), "5, 6", "산출값", "min(90%, 진입 순서 점유율 × 차별화 계수) × 계열 점유율. 가정 시트에서 직접 수정하면 그 값을 세 지역에 씀", { noOvCol: true });
     kRow("dur", "연간 치료기간", "년", (rg) => ({ direct: true, applied: reg[rg].dur, fmt: "yr" }), "", "사용자 입력", "1년 = 연간 약가 전액. 유병 기준이면 연간 지속률(≤1)", { noOvCol: true });
@@ -3663,7 +3663,7 @@ window.wzEligPick = wzEligPick;
 const wzClsNow = (W) => E.REGIONS.map((g) => (has(W.reg[g].cls) ? W.reg[g].cls : W.classShare));
 function wzClassPick(ind, a) { const L = WZ_CLASS[ind]; return (L && a.every(has) && L.list.find((o) => o.r.every((x, i) => !has(x) || Math.abs(x - a[i]) < 1e-9))) || null; }
 function wzSetClass(W, r) { W.classShare = has(r[0]) ? r[0] : 0; E.REGIONS.forEach((g, k) => { W.reg[g].cls = has(r[k]) ? r[k] : 0; }); }
-function wzClassClear(W) { if (W.indication && wzClassPick(W.indication, wzClsNow(W))) W.classShare = null; for (const g of E.REGIONS) W.reg[g].cls = null; }
+function wzClassClear(W) { if (W.indication && wzClassPick(W.indication, E.REGIONS.map((g) => W.reg[g].cls))) W.classShare = null; for (const g of E.REGIONS) W.reg[g].cls = null; }
 window.wzClassPick = wzClassPick;
 const wzClsR = (a) => { const n = ["미국", "유럽", "한국"], m = n.filter((x, i) => !has(a[i])); return m.length ? n.map((x, i) => (has(a[i]) ? `${x} ${trim((a[i] * 100).toFixed(1))}%` : "")).filter(Boolean).join(", ") + ` (${m.join("과 ")}은 자료 없음)` : wzPctR(a); };
 // 치료 차수 카드의 보조 문구: 1차 치료 환자 중 그 차수까지 오는 비율(내장 역학표, 없으면 모델 기본값)
@@ -3996,18 +3996,18 @@ function wzRender() {
   } else if (st === 4) {
     // 넓은 것부터: 계열 비중 → 계열 안 경쟁 수 → 진입 순서 → 차별화
     const prev = wzPrev(W), cs = document.createElement("div"), cl = (prev && WZ_CLASS[W.indication]) || { list: [] }, now = wzClsNow(W);
-    const cp = cl.list.length ? wzClassPick(W.indication, now) : null, setAll = (v) => { W.classShare = v; for (const g of E.REGIONS) W.reg[g].cls = null; };
+    const cp = cl.list.length ? wzClassPick(W.indication, E.REGIONS.map((g) => W.reg[g].cls)) : null, setAll = (v) => { W.classShare = v; for (const g of E.REGIONS) W.reg[g].cls = null; };
     if (cl.list.length) cs.append(wzChips(cl.list.map((o, i) => ({ v: i, label: `${o.t} ${wzClsR(o.r)}`, sub: o.sub, rec: o.rec })), cp ? cl.list.indexOf(cp) : null, (i) => wzSetClass(W, cl.list[i].r), "col"));
     else cs.append(wzChips([0.1, 0.2, 0.3, 0.5].map((v) => ({ v, label: Math.round(v * 100) + "%" })).concat(prev ? [] : [{ v: null, label: "모름(100%)" }]), W.classShare, setAll));
     if (cp && cp.r.some((x) => !has(x))) { // 자료가 없는 지역만 따로 입력
       const ko = { US: "미국", EU: "유럽 5개국", KR: "한국" }, box = document.createElement("div"); box.className = "wz-grid wz-add"; box.style.marginTop = "12px";
-      E.REGIONS.forEach((g, k) => { if (has(cp.r[k])) return; const l = document.createElement("label"); l.textContent = ko[g];
-        box.append(l, wzNum(W.reg[g].cls || null, { pct: true, unit: "%", min: 0, max: 1, ph: "비우면 0", aria: ko[g] + " 계열 점유율" }, (v) => { W.reg[g].cls = v || 0; })); });
+      E.REGIONS.forEach((g, k) => { if (has(cp.r[k])) return; const l = document.createElement("label"); l.textContent = ko[g] + "(자료 없음)";
+        box.append(l, wzNum(W.reg[g].cls || null, { pct: true, unit: "%", min: 0, max: 1, ph: "비우면 0", aria: ko[g] + " 계열 점유율" }, (v) => { W.reg[g].cls = v || 0; if (g === "US") W.classShare = v || 0; })); });
       cs.append(box);
     }
     { const cn = wzNum(cp ? null : W.classShare, { pct: true, unit: "% 직접 입력" + (cl.list.length ? "(세 지역 공통)" : ""), min: 0, max: 1, ph: cp ? "" : prev ? "필수" : "모르면 비움", aria: "계열 점유율" }, (v) => { if (v != null || !cp) setAll(v); }); cn.style.marginTop = "8px"; cs.append(cn); }
     const zero = cp ? E.REGIONS.filter((g, k) => !now[k]).map((g) => ({ US: "미국", EU: "유럽", KR: "한국" }[g])) : [];
-    const q = wzQ(body, "대상 환자 중 이 계열(같은 표적, 기전) 약을 쓰는 비율은?", cl.list.length ? "이 약과 같은 표적이나 기전의 약을 고르세요. 4번 화면의 대상 비율과 치료율을 곱하고 남은 환자 중 비율입니다. 처음 나오는 기전이라 목록에 없으면 " + (cl.list.some((o) => o.rec) ? "가장 가까운 계열을 고르거나, 모르면 '추천'으로 두고 나중에 바꾸세요." : "직접 넣어 주세요.")
+    const q = wzQ(body, "대상 환자 중 이 계열(같은 표적, 기전) 약을 쓰는 비율은?", cl.list.length ? "이 약과 같은 표적이나 기전의 약을 고르세요. 4번 화면의 대상 비율과 치료율을 곱하고 남은 환자 중 비율입니다. 처음 나오는 기전이라 목록에 없으면 " + (cl.list.some((o) => o.rec) ? "가장 가까운 계열을 고르거나, 모르면 '추천' 카드를 고르고 나중에 바꾸세요." : "직접 넣어 주세요.")
       : prev ? "유병 환자 전체가 풀이라 이 비율이 없으면 매출이 수십억 달러로 과대 계산됩니다. 같은 기전 계열 약이 실제로 쓰일 환자 비중을 넣으세요." : "예: 2차 치료 환자의 40%가 이 기전 계열 약을 씀. 다른 기전 약과의 경쟁은 이 비율에 반영됩니다.", cs,
       cp ? "근거: " + cp.src + (zero.length ? `. 자료를 찾지 못한 지역(${zero.join(", ")})은 비워 두면 매출을 0으로 계산합니다.` : "")
         : has(W.classShare) ? (prev ? "직접 입력한 비율입니다. 근거 자료를 따로 남겨 두세요." : "") : cl.list.length ? "필수 항목입니다. 위에서 계열을 고르거나 비율을 직접 넣으세요." : prev ? "필수 항목입니다. 같은 기전 약의 처방 비중 자료(시장조사, 청구 자료 등)를 근거로 넣으세요." : "비워 두면 100%로 계산해 매출이 크게 나올 수 있습니다.");
