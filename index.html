@@ -601,7 +601,7 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
   const ov = (o, b) => (has(o) ? o : b);
 
   function defaults(DATA) {
-    const reg = () => ({ pool: null, setting: null, recur: null, bio: null, line: null, avail: null, target: null,
+    const reg = () => ({ pool: null, setting: null, recur: null, bio: null, line: null, avail: null, target: null, cls: null,
       treat: null, dur: 0.7, priceRatio: null, price: null, gtn: null, lag: null, peak: null, loe: null });
     return {
       name: "예시: ADC (가상 사례)",
@@ -743,7 +743,8 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
       x.targetB = x.pool * (x.setting + x.recur) * x.bio * x.line * x.avail; x.target = ov(o.target, x.targetB);
       x.treatMiss = !isNum(EP[16 + k]);
       x.treatB = n(EP[16 + k]); x.treat = ov(o.treat, x.treatB);
-      x.share = c.share;
+      x.clsB = c.classShare; x.cls = ov(o.cls, x.clsB); // 지역별 계열 점유율
+      x.share = has(S.shareOv) ? c.share : Math.min(0.9, entryShare * c.diffF) * x.cls;
       x.dur = n(o.dur);
       x.priceRatioB = k === 0 ? 1 : (k === 1 ? SEG[4] : SEG[6]); x.priceRatio = ov(o.priceRatio, x.priceRatioB);
       R[rg] = x;
@@ -940,8 +941,11 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     if (out.lineNote.startsWith("⚠")) W.push("ℹ 차수 전환율 일부는 기본 가정값.");
     const ovCount = countOverrides(S);
     if (ovCount > 0) W.push("ℹ 사용자 입력 " + ovCount + "개가 벤치마크 대체 중.");
+    // 계열 점유율이 0인 지역(자료를 찾지 못해 비워 둔 지역)
+    const noCls = has(S.shareOv) ? [] : REGIONS.filter((rg) => R[rg].cls === 0 && !has(o[rg].peak) && R[rg].target > 0);
+    if (noCls.length) W.push("⚠ 계열 점유율이 0이라 매출을 0으로 계산한 지역: " + noCls.map((rg) => rgKo[rg]).join(", ") + " (자료가 없어 비워 둔 지역이면 직접 입력 필요).");
     const lbl = { US: "⚠ 미국 피크매출 0 — 미국 약가, 치료기간 입력 확인.", EU: "⚠ EU 피크매출 0 — 약가, 치료기간 확인.", KR: "⚠ 한국 피크매출 0 — 약가, 치료기간 확인." };
-    for (const rg of REGIONS) if (R[rg].peak === 0 && !has(o[rg].peak) && R[rg].pool > 0 && S.entryOrder <= S.nComp && !noTreat.includes(rg)) W.push(lbl[rg]);
+    for (const rg of REGIONS) if (R[rg].peak === 0 && !has(o[rg].peak) && R[rg].pool > 0 && S.entryOrder <= S.nComp && !noTreat.includes(rg) && !noCls.includes(rg)) W.push(lbl[rg]);
     if (B18 < B15 || B21 < B16 || B22 < B17) W.push("⚠ LOE 연도가 출시보다 빠른 지역 있음.");
     if (Math.max(B18, B21, B22) + 3 > 35) W.push("⚠ LOE 이후 기간이 모델 종료(35년)를 넘어 잘림.");
     if (!has(o.US.price)) W.push(segRes !== "항암" ? "⚠ 비항암(일반, 희귀) 세그먼트는 미국 약가를 직접 입력해야 합니다 — 입력 전 매출 0." : "ℹ 미국 약가는 항암 출시가 중앙값 사용 중 — 비교약 기준 입력 권장.");
@@ -976,7 +980,7 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     [S.ttpOv, S.diffOv, S.shareOv, S.loe1Ov, S.loe2Ov, S.loe3Ov, S.decayOv].forEach(add);
     for (const rg of REGIONS) {
       const o = S.reg[rg];
-      ["pool", "setting", "recur", "bio", "line", "avail", "target", "treat", "priceRatio", "price", "gtn", "lag", "peak", "loe"].forEach((k) => add(o[k]));
+      ["pool", "setting", "recur", "bio", "line", "avail", "target", "treat", "cls", "priceRatio", "price", "gtn", "lag", "peak", "loe"].forEach((k) => add(o[k]));
     }
     return c;
   }
@@ -992,7 +996,7 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
 (function (root) {
   "use strict";
   const MAX_ADD = 3; // 주 적응증 포함 4개
-  const RESET = ["pool", "setting", "recur", "bio", "line", "avail", "target", "treat", "peak"]; // 적응증에 따라 달라지는 지역 항목
+  const RESET = ["pool", "setting", "recur", "bio", "line", "avail", "target", "treat", "cls", "peak"]; // 적응증에 따라 달라지는 지역 항목
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const has = (x) => x !== null && x !== undefined && x !== "";
 
@@ -1678,7 +1682,7 @@ window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev
     A.set("E" + sr, has(S.shareOv) ? S.shareOv : "", inp("pct"));
     A.set("F" + sr, F(`IF(E${sr}="",D${sr},E${sr})`, R.com.share), fx("pct"));
     A.set("G" + sr, "5, 6", { align: "center" }); A.set("H" + sr, "", st.note); A.set("I" + sr, "산출값", st.labW);
-    A.set("J" + sr, "min(90%, 진입 순서 점유율 × 차별화 계수) × 계열 점유율", st.noteW);
+    A.set("J" + sr, "min(90%, 진입 순서 점유율 × 차별화 계수) × 계열 점유율. 지역별 값은 지역별 시장 시트", st.noteW);
     A.set("K" + sr, F(`IF(E${sr}="","벤치마크","벤치마크를 직접 수정")`, has(S.shareOv) ? "벤치마크를 직접 수정" : "벤치마크"), st.note);
     asec("규제: 출시 시차와 독점 규칙");
     aRow("apEU", "규제", "EU 승인 시차(미국 승인 후)", "년", D.apLag[0], "", D.apLag[0], 19, "", "실측 코호트 값", "FDA→EMA 승인 약 13개월", "yr", { noOv: true });
@@ -1807,7 +1811,10 @@ window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev
     const tgt = (rg) => { const c = RC[rg][2]; return `${c}${kR.pool}*(${c}${kR.setting}+${c}${kR.recur})*${c}${kR.bio}*${c}${kR.line}*${c}${kR.avail}`; };
     kRow("target", "대상 환자 수", "명", (rg) => ({ bench: F(tgt(rg), reg[rg].targetB), ov: O[rg].target, applied: reg[rg].target, fmt: "int" }), "", "산출값", "환자 풀 × (세팅 + 재발 가산) × 바이오마커 × 차수 도달 × 급여");
     kRow("treat", "치료율", "%", (rg) => ({ bench: reg[rg].treatB, ov: O[rg].treat, applied: reg[rg].treat, fmt: "pct" }), CUST ? "사용자 입력" : NONC ? "40, 42" : "38, 43", CUST ? "사용자 입력" : (NONC ? "문헌 추정" : "실측 또는 문헌 추정") + (RG.some((rg) => reg[rg].treatMiss) ? "(자료 없는 지역은 0)" : ""), !CUST ? "지역별 근거, 다른 나라 값을 쓴 이유, 빈칸 사유는 출처 시트의 적응증 비고 참조" : "");
-    kRow("share", "피크 시장 점유율", "%", (rg) => ({ only: F(AF("share"), reg[rg].share), fmt: "pct" }), "5, 6", "가정 시트 적용값", "세 지역 공통", { noOvCol: true });
+    // 단계형 입력의 추천 계열을 쓴 경우 계열 이름과 문헌을 비고에 남김
+    const wzClsNote = () => { const f = typeof window !== "undefined" && window.wzClassPick, p = f ? f(S.indication, RG.map((rg) => O[rg].cls)) : null, own = p ? RG.filter((rg, i) => p.r[i] == null && reg[rg].cls > 0) : []; return p ? `. 적용값: ${p.t}${p.src ? ", " + p.src : ""}${own.length ? ". " + own.map((rg) => ({ US: "미국", EU: "유럽", KR: "한국" }[rg])).join(", ") + "은 직접 입력값" : ""}` : ""; };
+    kRow("cls", "계열 점유율", "%", (rg) => ({ bench: F(classF, reg[rg].clsB), ov: O[rg].cls, applied: reg[rg].cls, fmt: "pct" }), "", "사용자 입력", "비우면 입력 시트의 계열 점유율을 씀. 0은 자료가 없어 비워 둔 지역" + wzClsNote());
+    kRow("share", "피크 시장 점유율", "%", (rg) => ({ only: F(`IF(${A.abs("E" + aR.share)}="",MIN(0.9,${AF("entry")}*${AF("diff")})*${RC[rg][2]}${kR.cls},${AF("share")})`, reg[rg].share), fmt: "pct" }), "5, 6", "산출값", "min(90%, 진입 순서 점유율 × 차별화 계수) × 계열 점유율. 가정 시트에서 직접 수정하면 그 값을 세 지역에 씀", { noOvCol: true });
     kRow("dur", "연간 치료기간", "년", (rg) => ({ direct: true, applied: reg[rg].dur, fmt: "yr" }), "", "사용자 입력", "1년 = 연간 약가 전액. 유병 기준이면 연간 지속률(≤1)", { noOvCol: true });
     kRow("priceRatio", "약가 비율(미국 대비)", "배", (rg) => ({ bench: reg[rg].priceRatioB, ov: O[rg].priceRatio, applied: reg[rg].priceRatio, fmt: "pct" }), 21, "실측", "미국은 1.0");
     const usPriceNote = (reg.US.priceNeed ? `비항암 세그먼트는 미국 약가를 직접 입력해야 함. 미입력 시 0(참고 중앙값 $${Math.round(SEG[10]).toLocaleString("en-US")}, 대리값: 전체 신약)` : "미국 항암 출시가 중앙값: ICER 2025 보고서의 2024년 출시 16개 품목 한 해 정가(2022년 $357,623, 2023년 $346,980으로 해마다 차이 큼). GTN 20%는 업계 평균 가정이며 ICER 순가격 기준 할인은 정가 대비 8.8%로 더 작음")
@@ -2784,7 +2791,7 @@ function buildInputs() {
   b.append(row("피크 도달 기간", `<span id="ttpNote"></span>`, inputField(["ttpOv"], "yr", "ov", { bench: (r) => r.com.ttpB, min: 0.5, max: 20 })));
   b.append(row("진입순서 기반 점유율", "1/√(진입순서) 정규화 — 자동", (() => { const d = document.createElement("div"); d.className = "f"; d.innerHTML = `<input id="entryShareOut" readonly class="val" aria-label="진입순서 기반 점유율"><span class="u">%</span>`; return d; })()));
   b.append(row("차별화 계수", "", inputField(["diffOv"], "fac", "ov", { bench: (r) => r.com.diffB, min: 0, max: 5 })));
-  b.append(row("계열 점유율", "해당 차수 환자 중 경쟁 계열 비중(화학요법과 타 기전 몫 제외). 비우면 100%(과대 가능)", inputField(["classShare"], "pct", "val", { min: 0, max: 1, allowEmpty: true, need: "입력 필요" })));
+  b.append(row("계열 점유율", "해당 차수 환자 중 경쟁 계열 비중(화학요법과 타 기전 몫 제외). 비우면 100%(과대 가능). 지역마다 다르면 5번 지역 표에서 수정", inputField(["classShare"], "pct", "val", { min: 0, max: 1, allowEmpty: true, need: "입력 필요" })));
   b.append(row("적용 피크 점유율", "해당 차수 전체 기준 = 경쟁군 내 점유(90% 상한) × 계열 점유율", inputField(["shareOv"], "pct", "ov", { bench: (r) => r.com.shareB, min: 0, max: 1 })));
   b.append(row("LOE 후 잔존율 1년차", "", inputField(["loe1Ov"], "pct", "ov", { bench: (r) => r.com.loe1B, min: 0, max: 1 })));
   b.append(row("LOE 후 잔존율 2년차", "", inputField(["loe2Ov"], "pct", "ov", { bench: (r) => r.com.loe2B, min: 0, max: 1 })));
@@ -2809,6 +2816,7 @@ function buildInputs() {
     ["avail", "급여 및 출시 확률", "pct", (rg) => (r) => r.reg[rg].availB, 0, 1],
     ["target", "대상 환자 수", "pp", (rg) => (r) => r.reg[rg].targetB, 0],
     ["treat", "약물치료율 / 진단 및 치료율", "pct", (rg) => (r) => r.reg[rg].treatB, 0, 1],
+    ["cls", "계열 점유율", "pct", (rg) => (r) => r.reg[rg].clsB, 0, 1],
     ["dur", "환자당 연간 치료기간(직접 입력)", "yr", null, 0, 50],
     ["priceRatio", "미국 대비 정가비", "pct", (rg) => (r) => r.reg[rg].priceRatioB, 0, 5],
     ["price", "연간 약가 (정가)", "usd0", (rg) => (r) => r.reg[rg].priceB, 0],
@@ -3553,6 +3561,87 @@ const WZ_TREF = {
   "궤양성대장염(UC)": "표의 100%는 중등도 이상 환자를 치료 이력으로 센 경우에만 맞습니다. 참고: 미국 환자의 74.7%가 기존 전신 치료제, 이탈리아 환자의 67.4%가 메살라민이나 국소 스테로이드를 씁니다(DOI 10.14309/01.ajg.0000953508.54718.d1, 10.1007/s12325-024-02840-x).",
   "크론병(CD)": "표의 100%는 중등도 이상 환자를 치료 이력으로 센 경우에만 맞습니다. 참고: 이탈리아 환자의 61.1%가 메살라민이나 국소 스테로이드를 씁니다(DOI 10.1007/s12325-024-02840-x).",
 };
+// 유병 기준 질환의 계열 점유율(5번 화면). r = [미국, 유럽, 한국], null = 자료 없음(0으로 계산하고 직접 입력을 받음).
+// 분모는 4번 화면의 대상 비율과 치료율(또는 진단율)을 곱하고 남은 환자. rec = 최근 허가된 표적 계열 중 자료가 가장 갖춰진 것(기전을 모를 때의 가정). "계산"은 초록 수치로 나누거나 곱한 값
+const WZ_CLASS = {
+  "알츠하이머병(AD)": { list: [
+    { r: [0.63, 0.65, null], t: "증상 개선제", sub: "콜린에스터분해효소 억제제, 메만틴", src: "신규 진단 환자 중 증상 개선제 사용 미국 63%, 영국 65%(PMID 37946118). 유럽은 5개국 중 영국 값" }],
+    note: "항아밀로이드 항체(레카네맙, 도나네맙)는 진단 환자 중 사용 비율 자료를 찾지 못했습니다. 질병조절제라면 증상 개선제 값을 쓰지 말고 직접 넣어 주세요." },
+  "파킨슨병(PD)": { list: [
+    { r: [0.168, null, null], t: "도파민 작용제", sub: "프라미펙솔, 로피니롤 등", src: "미국 약물치료 입원 환자 중 27%(2012년, PMID 26081062)에 진단 환자 중 치료 비율 62.4%(PMID 31756215)를 곱한 계산값", rec: true },
+    { r: [0.53, null, null], t: "레보도파", sub: "레보도파 제제, 새 제형", src: "미국 85%(PMID 26081062) × 62.4%(PMID 31756215) 계산값. 별도 청구자료의 52.6%와 비슷함(PMID 31424419)" }],
+    note: "유럽 자료는 폴란드 전문병원 환자(레보도파 94%, 도파민 작용제 59%)뿐이라 전체 환자 값으로 쓰지 않았습니다. 한국은 첫 처방에서 도파민 작용제가 약 10%라는 자료만 있습니다(PMID 41936714)." },
+  "근위축성측삭경화증(ALS)": { list: [
+    { r: [0.087, null, null], t: "에다라본", sub: "산화 스트레스 억제제", src: "미국 국가 등록자료 4,764명에서 계산: 전문클리닉 이용 77.0% 중 10.5%, 비이용 23.0% 중 2.6%(PMID 42615866)", rec: true },
+    { r: [0.67, 0.829, null], t: "릴루졸", sub: "글루탐산 억제제", src: "미국은 같은 등록자료에서 계산(72.7%와 48.1%, PMID 42615866), 유럽은 다국가 등록 5,842명 중 82.9%(PMID 40326914)" }],
+    note: "유럽과 한국의 에다라본 사용 비율은 찾지 못했습니다. SOD1 변이 치료제(토퍼센)의 사용 비율은 찾지 못했습니다." },
+  "헌팅턴병(Huntington disease)": { list: [
+    { r: [0.092, null, null], t: "VMAT2 억제제", sub: "테트라베나진. 무도증 치료제", src: "미국 청구자료 1,644명 중 151명, 9.2%(PMID 32685569). 2008~2015년이라 듀테트라베나진과 발베나진 허가 전 값", rec: true }] },
+  "다발경화증(MS)": { list: [
+    { r: [0.23, 0.455, null], t: "고효능 주사제", sub: "항CD20 항체, 나탈리주맙 등", src: "미국 메디케어 2021년 인터페론과 글라티라머 38%, 먹는 약 39%를 뺀 나머지(PMID 39591702에서 계산), 프랑스 2019~2020년 새로 시작하거나 바꾼 18,912명 중 오크렐리주맙 29.5%와 다른 고효능 약 16.0%의 합(Mercier 2025, J Mult Scler Neuroimmunol). 프랑스 값은 신규와 전환 환자만 세어 전체 환자보다 높게 나옴", rec: true },
+    { r: [0.39, null, null], t: "먹는 약", sub: "푸마르산염, S1P 조절제 등", src: "미국 메디케어 2021년 질병조절제 사용자 중 39%(PMID 39591702)" },
+    { r: [0.38, null, null], t: "인터페론, 글라티라머", sub: "기존 주사제", src: "미국 메디케어 2021년 질병조절제 사용자 중 38%(PMID 39591702)" }],
+    note: "이탈리아 캄파니아에서는 신규와 전환 환자 3,371명 중 오크렐리주맙이 20.2%였습니다(PMID 38668126)." },
+  "척수성근위축증(SMA)": { list: [
+    { r: [1, 0.75, 1], t: "SMN2 조절제", sub: "누시너센, 리스디플람을 합한 계열", src: "미국과 한국은 치료율을 이 계열을 쓰는 환자로 셌으므로 100%. 유럽은 독일, 오스트리아, 스위스 등록 2,140명의 첫 치료와 전환에서 계산(PMID 41431300)", rec: true },
+    { r: [0.29, 0.45, null], t: "먹는 SMN2 조절제", sub: "리스디플람", src: "미국 2세 이상 시작 환자 누시너센 2,743명, 리스디플람 1,121명에서 계산(PMID 42563034), 유럽은 등록자료에서 계산(PMID 41431300)" },
+    { r: [0.71, 0.3, null], t: "척수강 안티센스", sub: "누시너센", src: "미국은 같은 자료에서 계산(PMID 42563034), 유럽은 등록자료에서 계산(PMID 41431300)" },
+    { r: [null, 0.25, null], t: "유전자치료", sub: "오나셈노진", src: "유럽 등록자료에서 계산(PMID 41431300). 미국은 2세 이상 자료에 빠져 있음" }],
+    note: "근육을 키우는 약처럼 기존 치료에 더하는 약은 이 목록에 맞는 계열이 없으니 직접 넣어 주세요." },
+  "전측두엽치매(FTD)": { list: [], note: "허가된 표적 치료제가 없어 추천할 처방 비중 자료가 없습니다. 첫 약이면 진단 환자 중 실제로 쓸 비율을 가정으로 넣고 근거를 남겨 주세요." },
+  "진행핵상마비(PSP)": { list: [], note: "허가된 표적 치료제가 없어 추천할 처방 비중 자료가 없습니다. 첫 약이면 진단 환자 중 실제로 쓸 비율을 가정으로 넣고 근거를 남겨 주세요." },
+  "다계통위축증(MSA)": { list: [], note: "허가된 표적 치료제가 없어 추천할 처방 비중 자료가 없습니다. 첫 약이면 진단 환자 중 실제로 쓸 비율을 가정으로 넣고 근거를 남겨 주세요." },
+  "제2형당뇨병(T2DM)": { list: [
+    { r: [0.139, 0.172, 0.139], t: "SGLT2 억제제", sub: "엠파글리플로진 등", src: "미국 전자의무기록 2024년 12.1%(PMID 42491541)를 약물 사용 비율 87%(2015년 의료비 조사)로 나눈 계산값, 프랑스 2023년 17.2%(PMID 43042779), 한국 2021년 13.9%(PMID 39578414)", rec: true },
+    { r: [0.183, 0.181, null], t: "GLP-1 계열", sub: "세마글루타이드, 티르제파타이드 등", src: "미국 2024년 15.9%(PMID 42491541)를 87%로 나눈 계산값, 프랑스 2023년 18.1%(PMID 43042779)" },
+    { r: [0.143, 0.3, 0.62], t: "DPP-4 억제제", sub: "시타글립틴 등", src: "미국 2015년 12.4%를 87%로 나눈 계산값(의료비 조사), 프랑스 2023년 약 30%(PMID 43042779), 한국 2018년 62.0%(PMID 35656565)" }],
+    note: "프랑스 값은 치료받지 않는 환자까지 센 분모라 실제보다 조금 낮습니다. 사용률이 빠르게 늘고 있어 출시 시점 값은 더 높을 수 있습니다." },
+  "비만(Obesity)": { list: [
+    { r: [1, 1, 1], t: "GLP-1 등 인크레틴 계열", sub: "세마글루타이드, 티르제파타이드", src: "4번 화면의 치료율이 이 계열을 쓰는 환자 비율이라 100%. 여기서 더 줄이면 이중 차감", rec: true }],
+    note: "다른 기전의 비만약은 인크레틴 환자 중 일부만 가져온다고 보고 비율을 직접 넣어 주세요." },
+  "대사이상지방간염(MASH)": { list: [], note: "레스메티롬은 2024년에 나와, 진단 환자 중 몇 %가 쓰는지 보고한 자료를 찾지 못했습니다. 진단 환자 중 비율을 직접 넣어 주세요." },
+  "류마티스관절염(RA)": { list: [
+    { r: [0.04, null, 0.025], t: "JAK 억제제", sub: "토파시티닙, 유파다시티닙 등", src: "미국 2021년 항류마티스약 사용자 중 4%(PMID 38368583), 한국 혈청양성 환자 중 표적치료제로 넘어간 11.3%와 그중 JAK 21.9%의 곱(PMID 42222657에서 계산)", rec: true },
+    { r: [null, null, 0.065], t: "TNF 억제제", sub: "아달리무맙, 에타너셉트 등", src: "한국 11.3%와 그중 TNF 억제제 57.5%의 곱(PMID 42222657에서 계산)" }],
+    note: "분모는 메토트렉세이트 등 모든 항류마티스약 사용자입니다. 독일은 표적치료제를 새로 시작한 환자 중 비율만 있어 쓰지 않았습니다. 4번 화면에서 기존 약에 듣지 않는 환자로 좁혔다면 이 값은 너무 낮습니다." },
+  "아토피피부염(Atopic dermatitis)": { list: [
+    { r: [0.134, null, null], t: "IL-4, IL-13 항체", sub: "두필루맙", src: "미국에서 전신 치료나 광선치료를 시작한 1,980명 중 두필루맙 13.4%(PMID 32607738). 출시 첫해인 2017~2018년 자료라 지금은 더 높음", rec: true }],
+    note: "2022~2023년 미국에서 표적 치료를 처음 시작한 환자는 두필루맙 91.2%, 유파다시티닙 4.3%였습니다(Quick 2024, 초록). 전체 치료 환자 중 비율이 아니어서 참고만 하세요. 독일 자료는 출시 연도(2017년) 값뿐이라 뺐습니다." },
+  "건선(Psoriasis)": { list: [
+    { r: [0.282, 0.102, null], t: "IL-17, IL-23 억제제", sub: "두 계열을 합한 값", src: "미국 전신 치료 시작 환자 중 생물학제제 44.8%(PMID 36794863에서 계산) × 2021년 첫 생물학제제 중 IL-23 42%와 IL-17 21%(PMID 40238112). 독일 2019년 이전 전신 치료 시작 2,809명 중 IL 억제제 10.2%(PMID 39807542, IL-12/23 포함)", rec: true },
+    { r: [0.188, null, null], t: "IL-23 억제제", sub: "구셀쿠맙, 리산키주맙 등", src: "미국 44.8% × 42% 계산값(PMID 36794863, 40238112)" },
+    { r: [0.094, null, null], t: "IL-17 억제제", sub: "세쿠키누맙, 익세키주맙 등", src: "미국 44.8% × 21% 계산값(PMID 36794863, 40238112)" },
+    { r: [null, 0.068, null], t: "TNF 억제제", sub: "아달리무맙 등", src: "독일 전신 치료 시작 2,809명 중 6.8%(PMID 39807542)" }],
+    note: "분모가 전신 치료를 시작한 환자라, 바르는 약만 쓰는 중등도 환자가 많으면 실제 비율은 더 낮습니다." },
+  "궤양성대장염(UC)": { list: [
+    { r: [0.13, null, null], t: "항인테그린 항체", sub: "베돌리주맙", src: "미국 전체 환자 중 생물학제제 16.2%(2015년, PMID 29164650)를 중등도 이상 비율 41.9%로 나누고, 2025년 표적치료제 중 33.6%(PMID 41134654)를 곱한 계산값", rec: true },
+    { r: [0.133, null, null], t: "TNF 억제제", sub: "인플릭시맙, 아달리무맙 등", src: "같은 방법, 표적치료제 중 34.5%(PMID 29164650, 41134654)" },
+    { r: [0.047, null, null], t: "JAK 억제제", sub: "유파다시티닙", src: "같은 방법, 표적치료제 중 12.1%(PMID 29164650, 41134654)" },
+    { r: [0.058, null, null], t: "IL-12/23, IL-23 억제제", sub: "우스테키누맙, 미리키주맙 등", src: "같은 방법, 표적치료제 중 9.5%와 5.5%의 합(PMID 29164650, 41134654)" }],
+    note: "표적치료제 사용 비율이 2015년 값이라 지금보다 낮을 수 있습니다. 한국은 약물치료 환자의 10.0%가 표적치료제를 쓰지만(PMID 42528647) 계열별 비중이 없습니다. 유럽은 처음 쓰는 표적치료제의 비중만 있습니다(PMID 38794292)." },
+  "크론병(CD)": { list: [
+    { r: [0.15, null, null], t: "IL-23 억제제", sub: "리산키주맙, 구셀쿠맙 등", src: "미국 2025년 표적치료제 사용자 중 15.0%(PMID 41134654). 생물학제제를 쓰는 환자(전체의 43.8%, PMID 29164650)가 중등도 이상 42.7%와 비슷해 그대로 씀", rec: true },
+    { r: [0.502, null, null], t: "TNF 억제제", sub: "인플릭시맙, 아달리무맙 등", src: "같은 자료 50.2%(PMID 41134654)" },
+    { r: [0.135, null, null], t: "IL-12/23 억제제", sub: "우스테키누맙", src: "같은 자료 13.5%(PMID 41134654)" },
+    { r: [0.059, null, null], t: "JAK 억제제", sub: "유파다시티닙", src: "같은 자료 5.9%(PMID 41134654)" }],
+    note: "한국은 약물치료 환자의 36.2%가 표적치료제를 쓰지만(PMID 42528647) 계열별 비중이 없습니다. 유럽은 처음 쓰는 표적치료제의 비중만 있습니다(PMID 38794292)." },
+  "전신홍반루푸스(SLE)": { list: [
+    { r: [0.11, null, null], t: "BLyS 억제제", sub: "벨리무맙", src: "미국에서 면역억제제를 새로 시작한 801명 중 88명, 11.0%(PMID 37249240)", rec: true }],
+    note: "분모가 면역억제제를 새로 시작한 환자라, 항말라리아제만 쓰는 환자까지 넣으면 더 낮아집니다. 아니프롤루맙은 자료를 찾지 못했습니다." },
+  "특발성폐섬유증(IPF)": { list: [
+    { r: [0.444, 0.388, null], t: "티로신 키나제 억제제", sub: "닌테다닙", src: "미국 등록자료 항섬유화제 사용자 703명 중 44.4%(PMID 32041621), 프랑스 신규 사용자 피르페니돈 804명, 닌테다닙 509명에서 계산(PMID 36434913)", rec: true },
+    { r: [0.556, 0.612, 0.788], t: "피르페니돈", sub: "항섬유화제", src: "미국 55.6%(PMID 32041621), 프랑스 61.2%(PMID 36434913에서 계산), 한국 등록자료의 첫 치료 피르페니돈 62.4%를 항섬유화제 사용 79.2%로 나눈 값(PMID 34902237)" },
+    { r: [1, 1, 1], t: "항섬유화제 전체", sub: "두 약을 모두 대체하는 약", src: "4번 화면의 치료율이 항섬유화제를 쓰는 환자 비율이라 100%" }],
+    note: "기존 항섬유화제에 더해 쓰는 약이면 항섬유화제 전체에서 실제 병용할 비율로 낮춰 직접 넣으세요." },
+  "습성황반변성(wAMD)": { list: [
+    { r: [1, 1, 1], t: "항VEGF 주사", sub: "애플리버셉트, 라니비주맙, 파리시맙 등", src: "4번 화면의 치료율이 항VEGF 주사를 맞는 환자 비율이라 100%. 여기서 더 줄이면 이중 차감", rec: true }],
+    note: "바이오시밀러와 장기 지속형 약의 경쟁은 아래 경쟁 제품 수와 순서로 반영하세요." },
+  "무릎골관절염(Knee OA)": { list: [
+    { r: [0.114, null, 0.305], t: "관절강 주사", sub: "히알루론산 등. 질병조절 주사제에 가까운 계열", src: "미국 환자 1,658만 명 중 히알루론산 주사 11.4%(PMID 41550580), 한국 청구자료 30.5%(스테로이드 주사 포함, PMID 31692273)", rec: true },
+    { r: [null, null, 0.258], t: "증상 완화 지속제", sub: "아세트아미노펜, 골관절염 증상 지연제", src: "한국 청구자료 25.8%(PMID 31692273)" },
+    { r: [null, null, 0.59], t: "비스테로이드 소염제", sub: "먹는 소염진통제", src: "한국 청구자료 59.0%(PMID 31692273)" }],
+    note: "분모가 진통제 사용자가 아니라 진료받은 환자 전체라 실제보다 낮게 잡힙니다." },
+};
 const WZ_NON = ["신경퇴행", "비항암"]; // 유병 환자로 세고 치료 차수를 나누지 않는 질환군
 function wzNon(ep) { return !!ep && WZ_NON.includes(ep[1]); }
 const wzEligVals = (o) => o.r || [o.v, o.v, o.v];
@@ -3570,6 +3659,13 @@ function wzTreatAsk(W) {
 function wzSetElig(W, f) { const a = wzTreatAsk(W); f(); const b = wzTreatAsk(W).map((x) => x.g); for (const x of a) if (!b.includes(x.g)) W.reg[x.g].treat = null; }
 function wzEligClear(W) { for (const x of wzTreatAsk(W)) W.reg[x.g].treat = null; if (W.indication && wzEligPick(W.indication, wzSetNow(W))) for (const g of E.REGIONS) W.reg[g].setting = null; }
 window.wzEligPick = wzEligPick;
+// 계열 점유율: W.classShare = 미국 값(다른 지역의 기본값), W.reg[g].cls = 지역 값. 자료 없는 지역은 0(화면에는 빈칸)
+const wzClsNow = (W) => E.REGIONS.map((g) => (has(W.reg[g].cls) ? W.reg[g].cls : W.classShare));
+function wzClassPick(ind, a) { const L = WZ_CLASS[ind]; return (L && a.every(has) && L.list.find((o) => o.r.every((x, i) => !has(x) || Math.abs(x - a[i]) < 1e-9))) || null; }
+function wzSetClass(W, r) { W.classShare = has(r[0]) ? r[0] : 0; E.REGIONS.forEach((g, k) => { W.reg[g].cls = has(r[k]) ? r[k] : 0; }); }
+function wzClassClear(W) { if (W.indication && wzClassPick(W.indication, E.REGIONS.map((g) => W.reg[g].cls))) W.classShare = null; for (const g of E.REGIONS) W.reg[g].cls = null; }
+window.wzClassPick = wzClassPick;
+const wzClsR = (a) => { const n = ["미국", "유럽", "한국"], m = n.filter((x, i) => !has(a[i])); return m.length ? n.map((x, i) => (has(a[i]) ? `${x} ${trim((a[i] * 100).toFixed(1))}%` : "")).filter(Boolean).join(", ") + ` (${m.join("과 ")}은 자료 없음)` : wzPctR(a); };
 // 치료 차수 카드의 보조 문구: 1차 치료 환자 중 그 차수까지 오는 비율(내장 역학표, 없으면 모델 기본값)
 function wzLineSub(ep, v) {
   if (v !== "2차" && v !== "3차 이상") return WZ_LINE[v];
@@ -3760,6 +3856,7 @@ function wzRender() {
   top.innerHTML = `<div class="wz-pos"><b>${st + 1} / ${n}</b> ${esc(WZ_STEPS[st])}</div><div class="wz-bar" aria-hidden="true"><i style="width:${((st + 1) / n) * 100}%"></i></div>
     <div class="wz-steps">${WZ_STEPS.map((s, i) => `<button type="button" data-i="${i}" class="${i === st ? "cur" : i < st ? "done" : ""}" ${i > st ? "disabled" : ""}>${i + 1}. ${esc(s)}</button>`).join("")}</div>`;
   top.querySelectorAll("[data-i]").forEach((b) => b.onclick = () => wzGo(+b.dataset.i));
+  { const bar = top.querySelector(".wz-steps"), cur = bar && bar.querySelector(".cur"); if (cur) bar.scrollLeft += cur.getBoundingClientRect().left - bar.getBoundingClientRect().left - (bar.clientWidth - cur.offsetWidth) / 2; } // 지금 단계가 가운데 보이게
   body.innerHTML = "";
   if (W.custom && W.custom.name && W.custom.ta) customSync(W);
   const ep = W.indication ? D.epi.find((r) => r[0] === W.indication) : null;
@@ -3772,12 +3869,12 @@ function wzRender() {
     const ex = (g) => D.epi.filter((x) => x[1] === g).slice(0, 3).map((x) => String(x[0]).replace(/\(.*\)$/, "")).join(", ");
     wzQ(body, "어떤 계열의 병인가요?", "먼저 큰 질환군을 고르고, 다음에서 세부 질환을 고릅니다.", wzChips(WZ_GROUPS.map((g) => ({ v: g, label: WZ_GLABEL[g] || g, sub: `${ex(g)} 등 ${cnt(g)}개` })).concat([{ v: WZ_GRP_CUST, sub: "위 목록에 없는 병. 환자 수를 직접 입력" }]), WZ.grp, (v) => {
       if (v === WZ.grp) return;
-      wzEligClear(W); WZ.grp = v; W.indication = null; WZ.poolAsked = false;
+      wzEligClear(W); wzClassClear(W); WZ.grp = v; W.indication = null; WZ.poolAsked = false;
       if (v === WZ_GRP_CUST) W.custom = W.custom || { name: "", ta: null, basis: null, pool: { US: null, EU: null, KR: null }, seg: null, elig: null, treat: null, src: "" };
       else W.custom = null;
     }, "col"));
     const pickInd = (v) => {
-      if (v !== W.indication) wzEligClear(W);
+      if (v !== W.indication) { wzEligClear(W); wzClassClear(W); }
       W.indication = v || null; if (!W.indication) return;
       const e2 = D.epi.find((x) => x[0] === W.indication); W.ta = taRec(W.indication) || W.ta;
       if (!biomAllowed(W.indication).includes(W.biomarker)) W.biomarker = "없음";
@@ -3898,14 +3995,29 @@ function wzRender() {
     wzAddInd(body, W);
   } else if (st === 4) {
     // 넓은 것부터: 계열 비중 → 계열 안 경쟁 수 → 진입 순서 → 차별화
-    const prev = wzPrev(W), cs = document.createElement("div");
-    cs.append(wzChips([0.1, 0.2, 0.3, 0.5].map((v) => ({ v, label: Math.round(v * 100) + "%" })).concat(prev ? [] : [{ v: null, label: "모름(100%)" }]), W.classShare, (v) => { W.classShare = v; }));
-    const cn = wzNum(W.classShare, { pct: true, unit: "% 직접 입력", min: 0, max: 1, ph: prev ? "필수" : "모르면 비움", aria: "계열 점유율" }, (v) => { W.classShare = v; }); cn.style.marginTop = "8px"; cs.append(cn);
-    const q = wzQ(body, "대상 환자 중 이 계열(같은 표적, 기전) 약을 쓰는 비율은?", prev ? "유병 환자 전체가 풀이라 이 비율이 없으면 매출이 수십억 달러로 과대 계산됩니다. 같은 기전 계열 약이 실제로 쓰일 환자 비중을 넣으세요." : "예: 2차 치료 환자의 40%가 이 기전 계열 약을 씀. 다른 기전 약과의 경쟁은 이 비율에 반영됩니다.", cs,
-      has(W.classShare) ? "" : prev ? "필수 항목입니다. 같은 기전 약의 처방 비중 자료(시장조사, 청구 자료 등)를 근거로 넣으세요." : "비워 두면 100%로 계산해 매출이 크게 나올 수 있습니다.");
+    const prev = wzPrev(W), cs = document.createElement("div"), cl = (prev && WZ_CLASS[W.indication]) || { list: [] }, now = wzClsNow(W);
+    const cp = cl.list.length ? wzClassPick(W.indication, E.REGIONS.map((g) => W.reg[g].cls)) : null, setAll = (v) => { W.classShare = v; for (const g of E.REGIONS) W.reg[g].cls = null; };
+    if (cl.list.length) cs.append(wzChips(cl.list.map((o, i) => ({ v: i, label: `${o.t} ${wzClsR(o.r)}`, sub: o.sub, rec: o.rec })), cp ? cl.list.indexOf(cp) : null, (i) => wzSetClass(W, cl.list[i].r), "col"));
+    else cs.append(wzChips([0.1, 0.2, 0.3, 0.5].map((v) => ({ v, label: Math.round(v * 100) + "%" })).concat(prev ? [] : [{ v: null, label: "모름(100%)" }]), W.classShare, setAll));
+    if (cp && cp.r.some((x) => !has(x))) { // 자료가 없는 지역만 따로 입력
+      const ko = { US: "미국", EU: "유럽 5개국", KR: "한국" }, box = document.createElement("div"); box.className = "wz-grid wz-add"; box.style.marginTop = "12px";
+      E.REGIONS.forEach((g, k) => { if (has(cp.r[k])) return; const l = document.createElement("label"); l.textContent = ko[g] + "(자료 없음)";
+        box.append(l, wzNum(W.reg[g].cls || null, { pct: true, unit: "%", min: 0, max: 1, ph: "비우면 0", aria: ko[g] + " 계열 점유율" }, (v) => { W.reg[g].cls = v || 0; if (g === "US") W.classShare = v || 0; })); });
+      cs.append(box);
+    }
+    { const cn = wzNum(cp ? null : W.classShare, { pct: true, unit: "% 직접 입력" + (cl.list.length ? "(세 지역 공통)" : ""), min: 0, max: 1, ph: cp ? "" : prev ? "필수" : "모르면 비움", aria: "계열 점유율" }, (v) => { if (v != null || !cp) setAll(v); }); cn.style.marginTop = "8px"; cs.append(cn); }
+    const zero = cp ? E.REGIONS.filter((g, k) => !now[k]).map((g) => ({ US: "미국", EU: "유럽", KR: "한국" }[g])) : [];
+    const q = wzQ(body, "대상 환자 중 이 계열(같은 표적, 기전) 약을 쓰는 비율은?", cl.list.length ? "이 약과 같은 표적이나 기전의 약을 고르세요. 4번 화면의 대상 비율과 치료율을 곱하고 남은 환자 중 비율입니다. 처음 나오는 기전이라 목록에 없으면 " + (cl.list.some((o) => o.rec) ? "가장 가까운 계열을 고르거나, 모르면 '추천' 카드를 고르고 나중에 바꾸세요." : "직접 넣어 주세요.")
+      : prev ? "유병 환자 전체가 풀이라 이 비율이 없으면 매출이 수십억 달러로 과대 계산됩니다. 같은 기전 계열 약이 실제로 쓰일 환자 비중을 넣으세요." : "예: 2차 치료 환자의 40%가 이 기전 계열 약을 씀. 다른 기전 약과의 경쟁은 이 비율에 반영됩니다.", cs,
+      cp ? "근거: " + cp.src + (zero.length ? `. 자료를 찾지 못한 지역(${zero.join(", ")})은 비워 두면 매출을 0으로 계산합니다.` : "")
+        : has(W.classShare) ? (prev ? "직접 입력한 비율입니다. 근거 자료를 따로 남겨 두세요." : "") : cl.list.length ? "필수 항목입니다. 위에서 계열을 고르거나 비율을 직접 넣으세요." : prev ? "필수 항목입니다. 같은 기전 약의 처방 비중 자료(시장조사, 청구 자료 등)를 근거로 넣으세요." : "비워 두면 100%로 계산해 매출이 크게 나올 수 있습니다.");
     q.classList.toggle("warn", !has(W.classShare));
-    const k = document.createElement("button"); k.type = "button"; k.className = "btn small"; k.textContent = "아래 세 질문을 모르겠음: 3개 중 2번째, 동등으로 두기";
-    k.onclick = () => { W.entryOrder = 2; W.nComp = 3; W.diff = "동등"; wzRender(); }; body.append(k);
+    { const er = ((WZ_ELIG[W.indication] || { list: [] }).list.find((o) => o.rec)), ep4 = prev && wzEligPick(W.indication, wzSetNow(W)), add = (t) => { const p = document.createElement("p"); p.className = "wz-help"; p.style.margin = "8px 0 0"; p.textContent = t; q.append(p); };
+      if (cl.list.length && er && ep4 !== er) add(`이 값들은 4번 화면에서 '${er.t}'를 골랐을 때 기준입니다. 지금은 다른 환자군이라 비율이 맞지 않을 수 있습니다.`);
+      if (cl.note) add(cl.note); }
+    const k = document.createElement("button"); k.type = "button"; k.className = "btn small"; k.textContent = "모르겠음: 3개 중 2번째, 동등으로 두기";
+    k.onclick = () => { W.entryOrder = 2; W.nComp = 3; W.diff = "동등"; wzRender(); };
+    wzQ(body, "계열 안에서의 경쟁", "아래 세 질문으로 같은 계열 약들 사이의 몫을 정합니다. 모르면 이 버튼을 누르고 넘어가세요.", k);
     wzQ(body, "피크 시점에 그 계열 안에서 몇 개가 경쟁하나요?", "자사 제품을 포함한, 같은 표적이나 기전의 제품 수입니다.", wzChips([1, 2, 3, 4, 5, 6, 7, 8].map((v) => ({ v, label: v + "개" })), W.nComp, (v) => { W.nComp = v; if (W.entryOrder > v) W.entryOrder = v; }));
     wzQ(body, "그 계열에서 몇 번째로 나오나요?", "늦게 나올수록 점유율이 낮아집니다(후발주자 점유율 ≈ 1/√순서, 출처 5).", wzChips([1, 2, 3, 4, 5, 6].map((v) => ({ v, label: v + "번째" })), W.entryOrder, (v) => { W.entryOrder = v; if (W.nComp < v) W.nComp = v; }));
     wzQ(body, "같은 계열 약과 비교하면 어떤가요?", "점유율에 곱하는 계수입니다: 열위 0.7, 동등 1.0, 우위 1.3(모델 가정치).", wzChips([{ v: "열위", sub: "효과나 편의성이 떨어짐" }, { v: "동등", sub: "비슷함" }, { v: "우위", sub: "분명히 나음" }], W.diff, (v) => { W.diff = v; }));
@@ -4078,6 +4190,7 @@ function nlSet(W, k, v) {
   if (k === "posSrc") { if (WZ_LO) W.lo.posSrc = v; else W.posSrc = v; return; }
   if (NL_LOL[k]) { W.lo[NL_LOL[k][0]] = v; return; }
   if (k === "indication") { nlPickInd(W, v); return; }
+  if (k === "classShare") for (const g of E.REGIONS) W.reg[g].cls = null; // 문장에서 넣은 값은 세 지역 공통
   W[k] = v;
 }
 function nlPickInd(W, v) {
