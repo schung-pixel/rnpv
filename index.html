@@ -1521,7 +1521,7 @@ window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev
       const editable = where === "엑셀에서 변경 가능";
       if (lk && lk.f) I.set("C" + r, F(lk.f, val), { fmt });
       else I.set("C" + r, val === null || val === undefined ? "" : val, editable ? inp(fmt) : { fmt, fill: "na" });
-      I.set("D" + r, unit || "", st.note); I.set("E" + r, where, editable ? { font: "input" } : st.note); I.set("F" + r, desc || "", st.note);
+      I.set("D" + r, unit || "", st.note); I.set("E" + r, where, editable ? { font: "input" } : st.note); I.set("F" + r, desc || "", (desc || "").length > 200 ? st.noteW : st.note);
       iR[key] = "C" + r; r++;
     };
     const XL = "엑셀에서 변경 가능", APP = "앱에서 변경";
@@ -1552,8 +1552,10 @@ window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev
     inRow("progress", "개발", "현재 단계 진행률", S.progress, "%", XL, "잔여 기간과 잔여 비용에만 반영. PoS는 그대로", "pct");
     inRow("costFactor", "개발", "개발비 배수", S.costFactor, "배", XL, "치료영역 평균 비용(ERG)에 곱함", "yr");
     sec("경쟁과 독점");
+    // 단계형 입력의 계열 카드를 쓴 경우 조사한 경쟁 제품 수와 품목을 비고에 남김
+    const wzCompNote = () => { const f = typeof window !== "undefined" && window.wzCompNow, c = f ? f(S.indication, RG.map((rg) => S.reg && S.reg[rg] ? S.reg[rg].cls : null)) : null; return c ? `. 조사 추천값 ${c.n}개 중 ${c.ord}번째${c.n === S.nComp && c.ord === S.entryOrder ? "" : "(적용값은 추천과 다름)"}. 근거: ${c.why(true)}` : ""; };
     inRow("entryOrder", "경쟁", "시장 진입 순서", S.entryOrder, "번째", XL, "1~6", "int");
-    inRow("nComp", "경쟁", "경쟁군 총 제품 수", S.nComp, "개", XL, "1~8, 자사 포함. 진입 순서가 제품 수보다 크면 점유율 0", "int");
+    inRow("nComp", "경쟁", "경쟁군 총 제품 수", S.nComp, "개", XL, "1~8(8은 8개 이상), 자사 포함. 진입 순서가 제품 수보다 크면 점유율 0" + wzCompNote(), "int");
     inRow("diff", "경쟁", "차별화 수준", S.diff, "", APP, "계수는 가정 시트");
     inRow("classShare", "경쟁", "계열 점유율(해당 차수 중 경쟁 계열 비중)", has(S.classShare) ? S.classShare : "", "%", XL, "비우면 100%로 계산", "pct");
     inRow("loeTypeSel", "경쟁", "LOE 유형 선택", S.loeType, "", APP, "적용 유형은 가정 시트");
@@ -3665,6 +3667,72 @@ function wzClassPick(ind, a) { const L = WZ_CLASS[ind]; return (L && a.every(has
 function wzSetClass(W, r) { W.classShare = has(r[0]) ? r[0] : 0; E.REGIONS.forEach((g, k) => { W.reg[g].cls = has(r[k]) ? r[k] : 0; }); }
 function wzClassClear(W) { if (W.indication && wzClassPick(W.indication, E.REGIONS.map((g) => W.reg[g].cls))) W.classShare = null; for (const g of E.REGIONS) W.reg[g].cls = null; }
 window.wzClassPick = wzClassPick;
+// 경쟁 제품 수 조사(5번 화면). ok = 해당 지역 허가 성분, fd = 허가 신청, p3 / p2 = 다국가 후기 임상, u = 세는 단위, x = 덧붙일 말
+// 성분 단위로 셈(바이오시밀러와 복제약은 원래 성분에 포함). 중국에서만 진행하는 임상과 1/2상은 뺌
+const WZ_COMP_DATE = "2026-12-23";
+const WZ_COMP = {
+  "알츠하이머병(AD)": { "증상 개선제": { ok: "도네페질, 리바스티그민, 갈란타민, 메만틴" } },
+  "파킨슨병(PD)": {
+    "도파민 작용제": { ok: "프라미펙솔, 로피니롤, 로티고틴, 아포모르핀, 타바파돈, 브로모크립틴", p2: "Lu AF28996 NCT07514858" },
+    "레보도파": { ok: "속효정, 서방정, 구강붕해정, Stalevo, Rytary, Crexont, Dhivy, Duopa, Vyalev, Inbrija", u: "제형", x: "성분은 레보도파 하나여서 제형과 브랜드로 셌습니다. 복제약은 따로 세지 않았습니다." } },
+  "근위축성측삭경화증(ALS)": { "에다라본": { ok: "에다라본" }, "릴루졸": { ok: "릴루졸" } },
+  "헌팅턴병(Huntington disease)": { "VMAT2 억제제": { ok: "테트라베나진, 듀테트라베나진, 발베나진", p2: "SOM3355(2상 완료, 3상 준비) NCT05475483" } },
+  "다발경화증(MS)": {
+    "고효능 주사제": { ok: "오크렐리주맙, 오파투무맙, 유블리툭시맙, 나탈리주맙, 알렘투주맙", p3: "frexalimab NCT06141473", p2: "obexelimab NCT06564311" },
+    "먹는 약": { ok: "푸마르산염, 핀골리모드, 시포니모드, 오자니모드, 포네시모드, 테리플루노마이드, 클라드리빈", fd: "fenebrutinib NCT04586010", p3: "remibrutinib NCT05147220, vidofludimus NCT05134441, orelabrutinib NCT07067463", x: "톨레브루티닙은 2025년 12월 FDA가 승인을 거절해 뺐습니다." },
+    "인터페론, 글라티라머": { ok: "인터페론 베타-1a, 페그인터페론 베타-1a, 인터페론 베타-1b, 글라티라머" } },
+  "척수성근위축증(SMA)": {
+    "SMN2 조절제": { ok: "누시너센, 리스디플람", p3: "salanersen NCT07221669" },
+    "먹는 SMN2 조절제": { ok: "리스디플람" },
+    "척수강 안티센스": { ok: "누시너센", p3: "salanersen NCT07221669" },
+    "유전자치료": { ok: "오나셈노진", x: "정맥 주사와 척수강 주사는 한 성분으로 셌습니다." } },
+  "제2형당뇨병(T2DM)": {
+    "SGLT2 억제제": { ok: "카나글리플로진, 다파글리플로진, 엠파글리플로진, 에르투글리플로진, 벡사글리플로진", x: "한국은 이나보글리플로진 등 허가 성분이 달라 따로 확인하세요." },
+    "GLP-1 계열": { ok: "엑세나타이드, 리라글루타이드, 둘라글루타이드, 세마글루타이드, 티르제파타이드, 오르포글리프론", p3: "retatrutide NCT06260722, survodutide NCT07754461, maridebart cafraglutide NCT07866066, elecoglipron NCT07662213, CagriSema NCT07817251" },
+    "DPP-4 억제제": { ok: "시타글립틴, 삭사글립틴, 리나글립틴, 알로글립틴", x: "한국은 제미글립틴, 에보글립틴 등 국내 성분이 많아 이보다 많습니다." } },
+  "비만(Obesity)": { "GLP-1 등 인크레틴 계열": { ok: "리라글루타이드, 세마글루타이드, 티르제파타이드, 오르포글리프론, CagriSema(카그릴린타이드 복합)", p3: "retatrutide NCT07232719, survodutide NCT07855900, maridebart cafraglutide NCT06858839, elecoglipron NCT07667803, aleniglipron NCT07654361, berobenatide NCT07845500, VK2735 NCT07104383", x: "아밀린 단독 약(eloralintide, petrelintide)은 다른 기전이라 뺐습니다." } },
+  "류마티스관절염(RA)": {
+    "JAK 억제제": { ok: "토파시티닙, 바리시티닙, 유파다시티닙" },
+    "TNF 억제제": { ok: "아달리무맙, 에타너셉트, 인플릭시맙, 골리무맙", reg: "한국", x: "세르톨리주맙의 국내 허가 여부는 확인하지 못해 뺐습니다. 허가되어 있으면 1개를 더하세요." } },
+  "아토피피부염(Atopic dermatitis)": { "IL-4, IL-13 항체": { ok: "두필루맙, 레브리키주맙, 트랄로키누맙", p3: "tilrekimig NCT07783425, zumilokibart NCT07985445" } },
+  "건선(Psoriasis)": {
+    "IL-17, IL-23 억제제": { ok: "세쿠키누맙, 익세키주맙, 브로달루맙, 비메키주맙, 구셀쿠맙, 틸드라키주맙, 리산키주맙, 이코트로킨라", p2: "ORKA-001 NCT07290569, ORKA-002 NCT07474792", x: "IL-12/23 억제제 우스테키누맙은 뺐습니다." },
+    "IL-23 억제제": { ok: "구셀쿠맙, 틸드라키주맙, 리산키주맙, 이코트로킨라", p2: "ORKA-001 NCT07290569", x: "IL-12/23 억제제 우스테키누맙은 뺐습니다." },
+    "IL-17 억제제": { ok: "세쿠키누맙, 익세키주맙, 브로달루맙, 비메키주맙", p2: "ORKA-002 NCT07474792" },
+    "TNF 억제제": { ok: "아달리무맙, 에타너셉트, 인플릭시맙, 세르톨리주맙", reg: "유럽" } },
+  "궤양성대장염(UC)": {
+    "항인테그린 항체": { ok: "베돌리주맙", p2: "LY4268989(MORF-057) NCT07415044" },
+    "TNF 억제제": { ok: "인플릭시맙, 아달리무맙, 골리무맙" },
+    "JAK 억제제": { ok: "토파시티닙, 유파다시티닙", p2: "zasocitinib NCT06254950" },
+    "IL-12/23, IL-23 억제제": { ok: "우스테키누맙, 미리키주맙, 구셀쿠맙, 리산키주맙", p3: "icotrokinra NCT07196748" } },
+  "크론병(CD)": {
+    "IL-23 억제제": { ok: "리산키주맙, 구셀쿠맙, 미리키주맙", p2: "icotrokinra(2b/3상) NCT07196722" },
+    "TNF 억제제": { ok: "인플릭시맙, 아달리무맙, 세르톨리주맙" },
+    "IL-12/23 억제제": { ok: "우스테키누맙" },
+    "JAK 억제제": { ok: "유파다시티닙", p2: "zasocitinib NCT06233461" } },
+  "전신홍반루푸스(SLE)": { "BLyS 억제제": { ok: "벨리무맙", p3: "ianalumab NCT05639114", x: "텔리타시셉트는 다국가 3상이 중단되어 뺐습니다." } },
+  "특발성폐섬유증(IPF)": {
+    "티로신 키나제 억제제": { ok: "닌테다닙", x: "흡입형 닌테다닙은 같은 성분이라 따로 세지 않았습니다." },
+    "피르페니돈": { ok: "피르페니돈", p3: "deupirfenidone NCT07284602" },
+    "항섬유화제 전체": { ok: "닌테다닙, 피르페니돈, 네란도밀라스트", fd: "흡입 treprostinil NCT04905693", p3: "admilparant NCT06003426, deupirfenidone NCT07284602", p2: "buloxibutid NCT06588686, bersiporocin NCT05389215, ABBV-142 NCT07230288, MTX-463 NCT06967805, PIPE-791 NCT07284459, CAL101 NCT06736990, BI 3810477 NCT07926321, BI 765423 NCT07036523, zampilimab NCT07516951, ifetroban NCT05571059, LTI-03 NCT06968845, AGMB-447 NCT07862634, AZD8965 NCT07652658, ORJ-001 NCT07869147" } },
+  "습성황반변성(wAMD)": { "항VEGF 주사": { ok: "애플리버셉트, 라니비주맙, 브롤루시주맙, 파리시맙, 베바시주맙(Lytenava)", p3: "axitinib 이식제 NCT06495918, vorolanib 이식제 NCT06668064, tarcocimab NCT06556368, tabirafusp NCT06556368, ABBV-RGX-314 NCT07007065, ixo-vec NCT06856577, 4D-150 NCT06864988, OLN324 NCT07816289", p2: "MK-8748(2/3상) NCT07440225" } },
+  "무릎골관절염(Knee OA)": {
+    "관절강 주사": { ok: "Durolane, Euflexxa, Gel-One, Gelsyn-3, GenVisc 850, Hyalgan, Hymovis, Hymovis One, Monovisc, Orthovisc, Supartz FX, SynoJoynt, Synvisc, Synvisc-One, Triluron, TriVisc, Visco-3", u: "브랜드", x: "히알루론산 의료기기 브랜드이며, 미국 보험사 Aetna의 급여 기준 0179(2026년 9월 검토)에 실린 무릎 투여 제품입니다." },
+    "증상 완화 지속제": { ok: "아세트아미노펜, 글루코사민, 디아세레인, 아보카도-소야 추출물, 레일라, 조인스, 신바로, 콘드로이틴", reg: "한국", u: "성분과 생약제제", x: "대표 이름만 적었습니다. 식약처 허가 목록 전체와 대조하지 못했으니 제출 전에 확인하세요." },
+    "비스테로이드 소염제": { ok: "셀레콕시브, 폴마콕시브, 에토리콕시브, 멜록시캄, 나프록센, 이부프로펜, 아세클로페낙, 디클로페낙", reg: "한국", x: "대표 이름만 적었습니다. 식약처 허가 목록 전체와 대조하지 못했으니 제출 전에 확인하세요." } },
+};
+// 추천 개수 = 허가 + 허가 신청, 3상, 2상 품목 × 그 질환 치료영역의 남은 성공 확률 + 자사 1개(최대 8). 순서는 2상 품목을 뺀 개수의 다음(최대 6)
+function wzCompRec(ind, o) {
+  const c = o && WZ_COMP[ind] && WZ_COMP[ind][o.t], p = c && D.pos.find((x) => x[0] === taRec(ind)); if (!p) return null;
+  const L = (s) => (s ? s.split(", ") : []), ok = L(c.ok), fd = L(c.fd), p3 = L(c.p3), p2 = L(c.p2), q3 = p[4] * p[5], q2 = p[3] * q3;
+  const first = ok.length + fd.length * p[5] + p3.length * q3, sum = first + p2.length * q2, raw = Math.round(sum) + 1, n = Math.min(8, raw);
+  const f1 = (x) => trim(x.toFixed(1)), pc = (x) => trim((x * 100).toFixed(1)) + "%", cut = (a, id) => a.map((s) => (id ? s : s.replace(/ NCT\d+/, ""))).join(", ");
+  const why = (id) => `${WZ_COMP_DATE} 조사. ${c.reg || "미국"} 허가 ${ok.length}개${c.u ? "(" + c.u + " 기준)" : ""}: ${ok.join(", ")}.`
+    + (fd.length ? ` 허가 신청 ${fd.length}개(성공 확률 ${pc(p[5])}): ${cut(fd, id)}.` : "") + (p3.length ? ` 3상 ${p3.length}개(${pc(q3)}): ${cut(p3, id)}.` : "") + (p2.length ? ` 2상 ${p2.length}개(${pc(q2)}): ${cut(p2, id)}.` : "")
+    + (fd.length + p3.length + p2.length ? ` 허가와 기대 개수의 합 ${f1(sum)}개를 반올림하고` : "") + ` 자사 1개를 더해 ${raw > 8 ? `${raw}개이지만 모델 최댓값인 8개로 둡니다. 실제 몫은 더 작을 수 있습니다.` : `${raw}개입니다.`}` + (c.x ? " " + c.x : "");
+  return { n, raw, sum, ord: Math.min(6, n, Math.round(first) + 1), why };
+}
+window.wzCompNow = (ind, a) => wzCompRec(ind, wzClassPick(ind, a));
 const wzClsR = (a) => { const n = ["미국", "유럽", "한국"], m = n.filter((x, i) => !has(a[i])); return m.length ? n.map((x, i) => (has(a[i]) ? `${x} ${trim((a[i] * 100).toFixed(1))}%` : "")).filter(Boolean).join(", ") + ` (${m.join("과 ")}은 자료 없음)` : wzPctR(a); };
 // 치료 차수 카드의 보조 문구: 1차 치료 환자 중 그 차수까지 오는 비율(내장 역학표, 없으면 모델 기본값)
 function wzLineSub(ep, v) {
@@ -4015,11 +4083,14 @@ function wzRender() {
     { const er = ((WZ_ELIG[W.indication] || { list: [] }).list.find((o) => o.rec)), ep4 = prev && wzEligPick(W.indication, wzSetNow(W)), add = (t) => { const p = document.createElement("p"); p.className = "wz-help"; p.style.margin = "8px 0 0"; p.textContent = t; q.append(p); };
       if (cl.list.length && er && ep4 !== er) add(`이 값들은 4번 화면에서 '${er.t}'를 골랐을 때 기준입니다. 지금은 다른 환자군이라 비율이 맞지 않을 수 있습니다.`);
       if (cl.note) add(cl.note); }
-    const k = document.createElement("button"); k.type = "button"; k.className = "btn small"; k.textContent = "모르겠음: 3개 중 2번째, 동등으로 두기";
-    k.onclick = () => { W.entryOrder = 2; W.nComp = 3; W.diff = "동등"; wzRender(); };
-    wzQ(body, "계열 안에서의 경쟁", "아래 세 질문으로 같은 계열 약들 사이의 몫을 정합니다. 모르면 이 버튼을 누르고 넘어가세요.", k);
-    wzQ(body, "피크 시점에 그 계열 안에서 몇 개가 경쟁하나요?", "자사 제품을 포함한, 같은 표적이나 기전의 제품 수입니다.", wzChips([1, 2, 3, 4, 5, 6, 7, 8].map((v) => ({ v, label: v + "개" })), W.nComp, (v) => { W.nComp = v; if (W.entryOrder > v) W.entryOrder = v; }));
-    wzQ(body, "그 계열에서 몇 번째로 나오나요?", "늦게 나올수록 점유율이 낮아집니다(후발주자 점유율 ≈ 1/√순서, 출처 5).", wzChips([1, 2, 3, 4, 5, 6].map((v) => ({ v, label: v + "번째" })), W.entryOrder, (v) => { W.entryOrder = v; if (W.nComp < v) W.nComp = v; }));
+    const k = document.createElement("button"); k.type = "button"; k.className = "btn small"; const cr = cp && wzCompRec(W.indication, cp);
+    k.textContent = cr ? `추천값으로 두기: ${cr.n}개 중 ${cr.ord}번째, 동등` : "모르겠음: 3개 중 2번째, 동등으로 두기";
+    k.onclick = () => { W.entryOrder = cr ? cr.ord : 2; W.nComp = cr ? cr.n : 3; W.diff = "동등"; wzRender(); };
+    wzQ(body, "계열 안에서의 경쟁", "아래 세 질문으로 같은 계열 약들 사이의 몫을 정합니다. 모르면 이 버튼을 누르고 넘어가세요.", k, cr ? "" : "3개 중 2번째는 조사값이 아니라 임시로 두는 값입니다." + (cl.list.length ? " 위에서 계열 카드를 고르면 조사한 경쟁 제품 수를 추천합니다." : ""));
+    wzQ(body, "피크 시점에 그 계열 안에서 몇 개가 경쟁하나요?", "자사 제품을 포함한, 같은 표적이나 기전의 제품 수입니다.", wzChips([1, 2, 3, 4, 5, 6, 7, 8].map((v) => ({ v, label: v + (v === 8 ? "개 이상" : "개"), rec: !!cr && cr.n === v })), W.nComp, (v) => { W.nComp = v; if (W.entryOrder > v) W.entryOrder = v; }),
+      cr ? `근거: ${cr.why()} 자사 약이 이 명단에 있으면 그만큼 줄이세요.` : "");
+    wzQ(body, "그 계열에서 몇 번째로 나오나요?", "늦게 나올수록 점유율이 낮아집니다(후발주자 점유율 ≈ 1/√순서, 출처 5).", wzChips([1, 2, 3, 4, 5, 6].map((v) => ({ v, label: v + "번째", rec: !!cr && cr.ord === v })), W.entryOrder, (v) => { W.entryOrder = v; if (W.nComp < v) W.nComp = v; }),
+      cr ? "허가된 약과 먼저 나올 약(허가 신청과 3상의 기대 개수) 다음 순서를 추천합니다(최대 6번째). 자사 약이 이미 3상이면 더 앞 순서를 고르세요." : "");
     wzQ(body, "같은 계열 약과 비교하면 어떤가요?", "점유율에 곱하는 계수입니다: 열위 0.7, 동등 1.0, 우위 1.3(모델 가정치).", wzChips([{ v: "열위", sub: "효과나 편의성이 떨어짐" }, { v: "동등", sub: "비슷함" }, { v: "우위", sub: "분명히 나음" }], W.diff, (v) => { W.diff = v; }));
   } else if (st === 5) {
     const need = wzNeedPrice(W), med = D.seg.find((x) => x[0] === "항암")[10];
