@@ -625,8 +625,25 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
 
   function idxOf(list, key) { const i = list.indexOf(key); if (i < 0) throw new Error("값 없음: " + key); return i; }
 
+  // ---------- 입력 범위 검사: 화면 입력칸을 거치지 않는 경로(저장 시나리오, 외부 실행)도 같은 범위를 적용. 범위 안의 값은 그대로 계산
+  const LIMITS = [["progress", 0, 1, "현재 단계 진행률"], ["classShare", 0, 1, "계열 점유율"], ["shareOv", 0, 1, "적용 피크 점유율"], ["diffOv", 0, null, "차별화 계수"], ["costFactor", 0, null, "비용 조정계수"],
+    ["peakMult", 0, null, "피크매출 배수"], ["discOv", 0, 1, "할인율"], ["tax", 0, 1, "법인세율"], ["cogs", 0, 1, "매출원가율"], ["sga", 0, 1, "판관비율"], ["royIn", 0, 1, "기술도입 로열티 부담률"],
+    ["loe1Ov", 0, 1, "LOE 후 잔존율 1년차"], ["loe2Ov", 0, 1, "LOE 후 잔존율 2년차"], ["loe3Ov", 0, 1, "LOE 후 잔존율 3년차"], ["decayOv", 0, 1, "4년차부터 연 감소율"], ["launchCost", 0, null, "출시 전 상업화 비용"], ["nolStart", 0, null, "기존 이월결손금"]];
+  const LIMITS_REG = [["setting", 0, 1, "대상 비율"], ["recur", 0, 1, "재발 가산"], ["bio", 0, 1, "바이오마커 양성률"], ["line", 0, 1, "차수 도달률"], ["avail", 0, 1, "허가 가용성"], ["treat", 0, 1, "치료율"], ["cls", 0, 1, "계열 점유율"], ["gtn", 0, 1, "GTN 할인율"],
+    ["pool", 0, null, "환자 풀"], ["target", 0, null, "대상 환자 수"], ["dur", 0, null, "치료기간"], ["priceRatio", 0, null, "미국 대비 정가비"], ["price", 0, null, "약가"], ["peak", 0, null, "피크매출"]];
+  const REG_KO = { US: "미국", EU: "EU", KR: "한국" };
+  function checkScenario(S) {
+    const chk = (v, lo, hi, nm) => { if (!has(v)) return; const x = Number(v);
+      if (!isFinite(x) || x < lo || (hi !== null && x > hi)) throw new Error("입력값을 확인하세요. " + nm + " 허용 범위: " + (hi === 1 ? "0~100%" : hi === null ? "0 이상" : lo + "~" + hi + "년") + "."); };
+    LIMITS.forEach(([k, lo, hi, nm]) => chk(S[k], lo, hi, nm));
+    PHASES.forEach((p, k) => { chk((S.posOv || [])[k], 0, 1, p + " 성공확률"); chk((S.durOv || [])[k], 0, 50, p + " 기간"); chk((S.costOv || [])[k], 0, null, p + " 비용"); });
+    for (const rg of REGIONS) LIMITS_REG.forEach(([k, lo, hi, nm]) => chk(((S.reg || {})[rg] || {})[k], lo, hi, REG_KO[rg] + " " + nm));
+    const L = S.lic || {}; chk(L.academic, 0, 1, "원개발자 등 배분 비율"); (L.tiers || []).forEach((t) => chk(t[0], 0, 1, "로열티 요율"));
+  }
+
   function compute(S, D, opt) {
     opt = opt || {};
+    checkScenario(S);
     const W = [];
     const out = { warnings: W };
     // ---------- lookups
@@ -985,7 +1002,7 @@ window.RNPV_DATA = {"lists":{"치료영역":["혈액질환","대사질환","감�
     return c;
   }
 
-  const api = { compute, defaults, PHASES, REGIONS, N_YEARS, countOverrides };
+  const api = { compute, checkScenario, defaults, PHASES, REGIONS, N_YEARS, countOverrides };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.RNPV = api;
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
@@ -1265,6 +1282,10 @@ window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev
     const w = rows[0];
     return { slot: "pos", k, key: TRANS[k], selected: w, name: srcName(src), reason: josa(FORCE_NAME[src] || srcName(src), "을", "를") + " 사용자가 지정했습니다(" + w.st + ", " + (w.loc || "") + ").", decisiveRule: "user", table: [{ role: "지정", src: srcName(src), id: w.id, value: w.v, n: w.n, period: w.per, nature: w.nat, level: LEVEL_NAME[Math.min(2, lv(w))] || "", judge: "사용자 지정" }], audit: false, nCand: 1, forced: true };
   }
+  // 지정한 문헌에 치료영역에 맞는 행이 없어 전체평균 행을 쓰게 되는지. 치료영역 자체가 전체평균이면 해당 없음
+  // k0: 현재 단계(이전 단계 값은 계산에 안 쓰임), posOv: 직접 입력 칸(문헌 값을 안 씀)
+  const FORCED_ALL = (ta, src, k0, posOv) => !/^전체평균/.test(ta) && [0, 1, 2, 3, 4].some((k) => { if (k < (k0 || 0) || (posOv && posOv[k] != null && posOv[k] !== "")) return false; const s = forced(k, ta, src); return !!s && s.selected.ind === "전체" && s.selected.seg !== BIO_ROW[ta]; });
+  const forcedAllText = (ta, src) => "⚠ PoS 출처로 지정한 " + srcName(src) + "에는 " + ta + " 범주의 값이 없어 전체평균 성공확률을 썼습니다. 이 범주의 성공확률과 크게 다를 수 있습니다.";
   // 엔진과 같은 계수 규칙(rnpv_engine.js phases): 모달리티 계수가 1 미만이면 그 하향 계수, 1 이상이면 max(모달리티, 바이오마커). 전임상과 허가심사는 1
   const posCoef = (p, k) => (k === 0 || k === 4 ? 1 : p.C < 1 ? p.C : Math.max(p.C, p.D));
   // PoS 문헌 고정만(자동 선택 없음): 직접 입력하지 않은 칸에 지정 문헌 값 × 엔진 계수. rNPV 앱과 다적응증 추가 적응증에서 사용
@@ -1306,7 +1327,7 @@ window.LO_BENCH = {"meta":{"source":"schung-pixel/benchmark-lookup data.js","rev
   // 단순 후보 목록(로열티, 선급금 비중, 가치 배분, 출시 곡선, 할인율)
   const candidates = (slot) => B.rows.filter((r) => B.slots[slot].includes(r.m)).map((r) => ({ ...r, name: srcName(r.src) }));
 
-  const api = { select, toOverrides, fixedPos, posCoef, FORCE_KEY, FORCE_NAME, candidates, srcName, josa, TA_MAP, BIO_ROW, KEEP_BUILTIN, TRANS, meta: B.meta, sources: B.sources };
+  const api = { select, toOverrides, fixedPos, FORCED_ALL, forcedAllText, posCoef, FORCE_KEY, FORCE_NAME, candidates, srcName, josa, TA_MAP, BIO_ROW, KEEP_BUILTIN, TRANS, meta: B.meta, sources: B.sources };
   if (isNode) module.exports = api; else root.LIT = api;
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
@@ -2471,6 +2492,8 @@ function fillTaOptions() {
 }
 function taWarnFix(r) {
   const i = r.warnings.findIndex((x) => x.startsWith("ℹ PoS 치료영역이 적응증 권장값"));
+  const src = POS_SRC_R[S.posSrc], miss = src ? new Set([S].filter((x) => LIT.FORCED_ALL(x.ta, src, E.PHASES.indexOf(x.stage), x.posOv)).concat(r.multi ? r.multi.items.filter((x) => x.Z && LIT.FORCED_ALL(x.Z.ta, src, E.PHASES.indexOf(x.Z.stage))).map((x) => x.Z) : []).map((x) => x.ta)) : [];
+  miss.forEach((ta) => r.warnings.push(LIT.forcedAllText(ta, src)));
   if (i >= 0 && !taAllowed(S.indication).includes(S.ta)) r.warnings[i] = "⚠ PoS 치료영역(" + S.ta + ")이 적응증과 맞지 않음. 권장값 " + taRec(S.indication) + "으로 바꾸거나 근거를 확인하세요.";
 }
 // 바이오마커 드롭다운: 선택한 적응증에 해당하는 항목만 표시 ("없음"은 항상 포함)
@@ -3208,7 +3231,9 @@ async function deleteScenario(id) {
   if (store.kind === "db") { try { await store.db.collection("data/users/" + store.uid).doc(id).delete(); toast("삭제됨"); } catch (e) { toast("삭제하지 못했습니다."); } }
   else { const list = readLocal().filter((x) => x.id !== id); writeLocal(list); store.list = list; toast("삭제됨"); refreshScenPop(); }
 }
-function loadScenario(sc) { S = mergeDefaults(sc); syncForm(); runNow(); toast(`'${S.name}' 불러옴`); }
+// 범위를 벗어난 값이 든 시나리오는 불러오지 않고 이유를 알림(보고 있던 결과는 그대로)
+const scenErr = (X) => { try { E.checkScenario(X); (X.addInd || []).forEach((a) => E.checkScenario(a)); return null; } catch (e) { return e.message; } };
+function loadScenario(sc) { const X = mergeDefaults(sc), er = scenErr(X); if (er) { toast("불러오지 못했습니다. " + er); return; } S = X; syncForm(); runNow(); toast(`'${S.name}' 불러옴`); }
 
 // 저장한 시나리오: ⋯ 메뉴에서 여는 팝업 (불러오기, 삭제)
 let scenPopOpen = false;
@@ -4214,7 +4239,7 @@ function boot(hot) {
   initTheme(); buildInputs(); buildTabs(); buildFooter();
   let draft = hot && hot.S ? hot.S : null;
   if (!draft) { try { const x = localStorage.getItem("rnpv_draft"); if (x) draft = JSON.parse(x); } catch (e) {} }
-  if (draft) { try { S = mergeDefaults(draft); } catch (e) { S = E.defaults(D); } }
+  if (draft) { try { S = mergeDefaults(draft); if (scenErr(S)) throw 0; } catch (e) { S = mergeDefaults(E.defaults(D)); } }
   let wizFirst = false; try { wizFirst = !draft && !localStorage.getItem("rnpv_wiz_seen") && !readLocal().length; } catch (e) {}
   try { const t = localStorage.getItem("rnpv_tab"); if (t && TABS.some((x) => x[0] === t)) curTab = t; } catch (e) {}
   if (hot && hot.view) view = hot.view;
