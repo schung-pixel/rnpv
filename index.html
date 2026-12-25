@@ -747,6 +747,37 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 .ez-eq .ez-g1:last-child .ez-t b, button.ez-t b { color: var(--c, var(--accent)); } button.ez-t { border-color: color-mix(in srgb, var(--c, var(--accent)) 50%, var(--line)); } button.ez-t:hover { background: color-mix(in srgb, var(--c, var(--accent)) 8%, var(--surface)); }
 .ez .bar i { background: linear-gradient(90deg, var(--s1), var(--s1b)); } .ez .bar i.sub { background: linear-gradient(90deg, var(--s3), var(--s3b)); } .ez .bar i.neg { background: var(--bad); }
 @media (max-width: 820px) { #hero .hr { gap: 8px; } #hero .hr > .kc { padding: 8px 10px !important; } .ez-flow { gap: 6px; } .ez-flow button, .ez-flow button:first-child { padding: 8px 12px; } .ez-flow button + button { border-top: 0; border-radius: 10px; } }
+/* ===== 전문가 모드 데스크톱 배치(2026-12-25): 가정 사이드바, 한 줄 결론 띠. 휴대전화는 그대로 ===== */
+.asm, .asm-h, #btnHero { display: none; }
+@media (min-width: 821px) {
+  .main { grid-template-columns: 240px minmax(0, 1fr); } .main.ed { grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); }
+  .main:not(.ed) .pane-in, .main.ed .asm { display: none; }
+  .asm { display: block; padding: 6px; background: var(--surface); border: 1px solid var(--line2); border-radius: 12px; }
+  .asm section { padding: 3px 0 4px; } .asm section + section { border-top: 1px solid var(--line2); }
+  .asm section button { display: flex; width: 100%; align-items: baseline; gap: 8px; border: 0; background: none; color: var(--ink); text-align: left; padding: 2px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; line-height: 1.45; }
+  .asm section button:hover { background: var(--accent-soft); } .asm .t { font-size: 13px; font-weight: 600; color: var(--accent); }
+  .asm .r span { flex: none; color: var(--muted); } .asm .r b { flex: 1; min-width: 0; text-align: right; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; } .asm .r b.need { color: var(--warn); }
+  .asm .r i { font-style: normal; font-weight: 500; font-size: 11px; margin-right: 5px; padding: 0 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
+  .asm .ft { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 4px 4px; border-top: 1px solid var(--line2); } .asm .ft .btn { justify-content: center; padding-inline: 4px; white-space: nowrap; }
+  .asm-h { display: flex; align-items: center; gap: 6px; position: sticky; top: 0; z-index: 3; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line2); border-radius: 12px; } .asm-h h2 { flex: 1; min-width: 0; margin: 0 4px; font-size: 14.5px; line-height: 1.3; }
+  .asm-h .btn:disabled { opacity: .45; cursor: default; }
+  #paneIn details.sec:not(.cur), #paneIn details.sec.cur > summary { display: none; }
+  #btnHero { display: inline-flex; order: 2; }
+  body:not(.hero-x) #hero { gap: 10px; padding-block: 12px; } body:not(.hero-x) #hero :is(.chip, .badge.acc, .kc .s, .big:has(.v) .s:not(:has(.badge))) { display: none; }
+  body:not(.hero-x) #hero .hr { display: flex; gap: 8px; align-items: stretch; } body:not(.hero-x) #hero .hr > .kc { flex: 1 1 0; padding: 5px 10px !important; } body:not(.hero-x) #hero .big { flex: 0 1 auto; align-self: center; padding: 0 8px 0 0; } body:not(.hero-x) #hero .big .v { font-size: 25px; }
+  body:not(.hero-x) #hero .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } body:not(.hero-x) #hero .big .k { max-width: 190px; }
+}
+@media (min-width: 821px) { body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big .k { white-space: normal; } }
+@media (min-width: 821px) and (max-width: 1180px) { body:not(.hero-x) #hero:has(.kc:nth-child(7)) .hr { flex-wrap: wrap; } body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big { flex: 1 0 100%; } body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big .k { max-width: none; } }
+@media (min-width: 821px) and (min-height: 620px) {
+  .asm { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 80px); max-height: calc(100vh - 94px); max-height: calc(100dvh - 94px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .topbar.two + .gdef ~ .wrap .asm, .topbar.two + .gdef ~ .wrap .pane-in { top: calc(env(safe-area-inset-top, 0px) + 122px); max-height: calc(100vh - 136px); }
+}
+@media (min-width: 1360px) {
+  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) { display: flex; align-items: center; gap: 12px; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) > div:first-child { display: contents; }
+  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .hr { order: 1; flex: 1 1 0; min-width: 0; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .ctx { order: 2; flex: none; flex-wrap: nowrap; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .namerow .btn { order: 3; flex: none; }
+  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) #projName { flex: 0 1 auto; min-width: 7em; max-width: 13em; }
+}
 </style>
 
 <header class="topbar glass" id="topbar">
@@ -800,6 +831,7 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 <script src="lib/lo_xlsx.js"></script>
 <script src="lib/wizard.js"></script>
 <script src="lib/easy.js"></script>
+<script src="lib/side.js"></script>
 <script>
 "use strict";
 const D = window.RNPV_DATA;
@@ -1597,6 +1629,7 @@ function runNow() {
   refreshPlaceholders();
   renderContext();
   renderStrip();
+  sideSync();
   renderTab();
   if (EZ.scr === "story") ezStory();
   persistDraft();
@@ -1852,6 +1885,7 @@ function goInput(key, k) {
   const el = document.getElementById("f_" + key + "_" + k); if (!el) return;
   if (isMobile()) setView("in");
   const sec = el.closest("details.sec"); if (sec && !sec.open) sec.open = true;
+  if (!isMobile()) { sideOpen(sdKey(sec), el.id); return; }
   requestAnimationFrame(() => {
     el.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" });
     el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
@@ -2601,7 +2635,7 @@ function fitTopbar() {
 }
 function boot(hot) {
   S = defaultsAll();
-  initTheme(); buildLoInputs(); buildInputs(); coreBody().append(LO_CORE); buildFooter();
+  initTheme(); buildLoInputs(); buildInputs(); coreBody().append(LO_CORE); sideInit(); buildFooter();
   let draft = hot && hot.S ? hot.S : null;
   if (!draft) { try { const x = localStorage.getItem("rnpv_draft") || localStorage.getItem("lo_draft"); if (x) draft = JSON.parse(x); } catch (e) {} }
   const nLo = hot && hot.S ? 0 : importLo();
