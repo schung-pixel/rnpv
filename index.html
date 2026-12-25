@@ -651,6 +651,7 @@ details.mini > summary { padding: 5px 0; }
 #lvSeg { padding: 2px; } #lvSeg button { padding: 5px 11px; white-space: nowrap; } #lvSeg button[aria-pressed="true"] { background: var(--band); color: #fff; }
 body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 .ez { max-width: 1160px; margin: 0 auto; padding: 14px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); font-size: 15px; word-break: keep-all; overflow-wrap: anywhere; }
+#easy { overflow-x: clip; } #ezGhost { position: fixed; inset: 0; z-index: 30; overflow: hidden; pointer-events: none; } .ez-next { z-index: 31; }
 .ez h2 { font-size: 28px; line-height: 1.35; margin: 0; letter-spacing: -.01em; text-wrap: balance; } .ez h2:focus { outline: none; }
 .ez-lead { font-size: 16px; color: var(--ink-2); margin: 10px 0 24px; max-width: 42em; }
 .ez-help, .ez-note { font-size: 14px; color: var(--muted); margin: 0 0 12px; } .ez-src { font-size: 13px; color: var(--sub); margin: 12px 0 0; } .ez-help.sp, .ez-edit h3.sp { margin-top: 24px; }
@@ -1084,6 +1085,7 @@ function openOvSheet(f) {
 
 // ---------------------------------------------------------------- glass menu (dropdown lists and the ⋯ menu share one element)
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function fadeIn(el) { if (el && !reduceMotion()) el.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,.7,.2,1)" }); } // 탭과 단계가 바뀔 때
 const isMobile = () => matchMedia("(max-width: 820px)").matches;
 const CHEV = `<svg class="dd-c" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>`;
 function makeDropdown(sel) {
@@ -1737,11 +1739,11 @@ function setMode(m) {
   syncForm(); runNow();
 }
 function selectTab(id) {
-  curTab = id;
+  const moved = curTab !== id; curTab = id;
   try { localStorage.setItem("rnpv_tab", id); } catch (e) {}
   if (isMobile()) setView("out", true);
   syncTabs(true);
-  renderTab();
+  renderTab(); if (moved) fadeIn($("#tabBody"));
 }
 function renderTab() {
   const body = $("#tabBody"), fin = $("#final"); $("#finHold").append(fin); // 다시 그리기 전에 옮겨 둠
