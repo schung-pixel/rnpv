@@ -1272,7 +1272,8 @@ const LO_LISTS = {
   dealMod: ["자동(모달리티 기준)"].concat(LO.DEAL_MODS),
   addMode: ["없음", "적응증별 계산", "가치 배수 직접 입력"],
 };
-function defaultsAll() { const d = E.defaults(D); d.name = "예시: ADC (가상 사례)"; d.stage = "임상 2상"; d.progress = 0.3; d.lo = clone(LO_DEF); d.lo.targetStage = "임상 3상"; d.mode = "asset"; d.licOn = "아니오"; d.posSrc = POS_AUTO; d.durSrc = POS_AUTO; return d; }
+const EX_NAME = "예시: ADC (가상 사례)";
+function defaultsAll() { const d = E.defaults(D); d.name = EX_NAME; d.stage = "임상 2상"; d.progress = 0.3; d.lo = clone(LO_DEF); d.lo.targetStage = "임상 3상"; d.mode = "asset"; d.licOn = "아니오"; d.posSrc = POS_AUTO; d.durSrc = POS_AUTO; return d; }
 // 결과 화면: 자산 가치(평가 기준일, 세후)와 기술이전(체결 시점, 세전)
 const MODES = ["asset", "lo"];
 // PoS와 기간의 출처. 자산 가치와 기술이전이 같은 값을 쓴다
@@ -1608,7 +1609,16 @@ function recompute() {
   if (rafPending) return; rafPending = true;
   requestAnimationFrame(() => { rafPending = false; runNow(); });
 }
+// 시나리오 이름: 예시 이름이나 자동으로 붙은 이름일 때만 적응증과 약의 종류를 따라 바꿈. 직접 적은 이름과 불러온 이름은 그대로
+let NM = null; // 직전 계산의 이름과 자동 이름
+const autoName = (x) => ezShort(x.indication) + " " + ezMod(x.modality);
+function syncName() {
+  const a = autoName(S);
+  if ((!NM || NM.auto !== a) && ((S.name === EX_NAME && a !== autoName(defaultsAll())) || (NM && S.name === NM.name && S.name === NM.auto))) { S.name = a; $("#projName").value = a; }
+  NM = { name: S.name, auto: a };
+}
 function runNow() {
+  syncName();
   let w;
   try { w = withLit(S); LIT_R = w.lit; SL = w.S; R = E.compute(SL, D, { scen: true }); taWarnFix(R); const m = litWarn(); if (m) R.warnings.push(m); }
   catch (e) { toast("계산 오류: " + e.message); return; }
@@ -2342,7 +2352,7 @@ async function deleteScenario(id) {
 }
 // 범위를 벗어난 값이 든 시나리오는 불러오지 않고 이유를 알림(보고 있던 결과는 그대로)
 const scenErr = (X) => { try { E.checkScenario(X); (X.addInd || []).forEach((a) => E.checkScenario(a)); return null; } catch (e) { return e.message; } };
-function loadScenario(sc) { const X = mergeDefaults(sc), er = scenErr(X); if (er) { toast("불러오지 못했습니다. " + er); return; } S = X; syncForm(); runNow(); ezAfter(); toast(`'${S.name}' 불러옴`); }
+function loadScenario(sc) { const X = mergeDefaults(sc), er = scenErr(X); if (er) { toast("불러오지 못했습니다. " + er); return; } S = X; NM = { name: S.name, auto: autoName(S) }; syncForm(); runNow(); ezAfter(); toast(`'${S.name}' 불러옴`); }
 
 // 저장한 시나리오: ⋯ 메뉴에서 여는 팝업 (불러오기, 삭제)
 let scenPopOpen = false;
