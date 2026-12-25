@@ -101,8 +101,6 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
 .topbar.two .tabs { order: 3; flex: 1 1 100%; }
 .topbar.two .tabs button { flex: 1 0 auto; }
 .tb-right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.rchip { font-family: var(--mono); font-size: 12.5px; font-weight: 600; padding: 5px 11px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
-.rchip.neg { background: var(--bad-bg); color: var(--bad); }
 .gbtn { width: 34px; height: 34px; border-radius: 999px; display: inline-grid; place-items: center; cursor: pointer; color: var(--ink); padding: 0; }
 .gbtn svg { width: 18px; height: 18px; }
 :root[data-theme="light"] { color-scheme: light; }
@@ -386,7 +384,7 @@ html.lock, html.lock body { overflow: hidden; }
   .topbar { padding: 6px 6px 6px 16px; border-radius: 22px; }
   .topbar .tabs { display: none; }
   .tb-title h1 { font-size: 16px; }
-  .topbar { column-gap: 6px; } .tb-title { flex: 1 1 0; min-width: 0; } .tb-title h1 { overflow: hidden; text-overflow: ellipsis; } .tb-title .abbr { display: none; } .tb-right { gap: 5px; flex: none; } .rchip { font-size: 12px; padding: 5px 9px; }
+  .topbar { column-gap: 6px; } .tb-title { flex: 1 1 0; min-width: 0; } .tb-title h1 { overflow: hidden; text-overflow: ellipsis; } .tb-title .abbr { display: none; } .tb-right { gap: 5px; flex: none; }
   .tabbar { display: flex; }
   .wrap { padding-bottom: calc(var(--tbh) + 40px + env(safe-area-inset-bottom, 0px)); }
   .toast { bottom: calc(var(--tbh) + 26px + env(safe-area-inset-bottom, 0px)); }
@@ -399,8 +397,6 @@ html.lock, html.lock body { overflow: hidden; }
   .big .v { font-size: 26px; }
   .kc { padding: 0 10px; } .hr > .kc:nth-child(2), .hr > .kc:nth-child(5) { padding-left: 0; }
   .kc .v { font-size: 14.5px; }
-  body[data-view="in"] .hr .kc { display: none; }
-  body[data-view="in"] .big { border-bottom: 0; padding-bottom: 0; }
   .f input { font-size: 13px; }
   .f input:not([readonly]):focus, .ovs .f input { font-size: 16px; } /* 입력 중에만 16px — iPhone 자동 확대 방지 */
   .row > label { font-size: 12.5px; } .row .sub { font-size: 11px; }
@@ -454,7 +450,6 @@ body::before { display: none; }
 .card.w-info { box-shadow: inset 3px 0 0 var(--info); }
 .badge { border-radius: 6px; font-weight: 500; }
 .chip { border-radius: 6px; }
-.rchip { border-radius: 8px; font-weight: 500; }
 .num, .mono, .big .v, .big .s, .kc .v, .kc .s, table.grid td, .ovc, .chart text, .chart .val, .f input, .f .u { font-family: var(--sans); }
 /* 결론 영역: 남색 띠 */
 #hero { background: var(--band); border-color: var(--band); color: var(--band-ink); }
@@ -466,13 +461,13 @@ body::before { display: none; }
 #hero .btn:not(.primary):hover { background: rgba(255,255,255,.08); border-color: #FFFFFF; }
 @media (max-width: 720px) { #hero .namerow .btn { padding: 6px 11px; font-size: 13px; } }
 #hero .chip { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.18); color: #E4E2FA; }
-#hero .big { border-color: rgba(255,255,255,.16); }
-#hero .hr > .kc { border-color: rgba(255,255,255,.16) !important; }
-#hero .big .k, #hero .kc .k, #hero .kc .s, #hero .big .s.ta { color: var(--band-sub); }
-#hero .big .v, #hero .kc .v, #hero .big .s { color: var(--band-ink); }
-#hero .big .v.neg { color: #F7C1C1 !important; }
-#hero .kc .v.mk { color: #CECBF6; } #hero .kc .v.vl { color: #9FE1CB; }
-#hero .kc .k i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+#final .big { border-color: rgba(255,255,255,.16); }
+#final .hr > .kc { border-color: rgba(255,255,255,.16) !important; }
+#final .big .k, #final .kc .k, #final .kc .s, #final .big .s.ta { color: var(--band-sub); }
+#final .big .v, #final .kc .v, #final .big .s { color: var(--band-ink); }
+#final .big .v.neg { color: #F7C1C1 !important; }
+#final .kc .v.mk { color: #CECBF6; } #final .kc .v.vl { color: #9FE1CB; }
+#final .kc .k i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
 /* 시장 사례(남색) 대 가치 기준(민트) */
 .card.mkt { border-top: 3px solid var(--mkt); } .card.mkt > h3 { color: var(--mkt); }
 .card.val { border-top: 3px solid var(--val); } .card.val > h3 { color: var(--val); }
@@ -646,8 +641,7 @@ details.mini > summary { padding: 5px 0; }
   .hr:not(:has(> .kc:nth-child(7))) { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; }
   details.mini > summary { padding: 8px 0; }
   /* 요약이 아닌 화면에서는 결론 값만 남겨 표와 그림이 첫 화면에 보이게 */
-  body[data-view="out"]:not([data-tab="sum"]) .hr .kc, body:is([data-view="in"], [data-view="out"]:not([data-tab="sum"])) #hero :is(.s.ta, .chip) { display: none; }
-  body[data-view="out"]:not([data-tab="sum"]) .big { border-bottom: 0; padding-bottom: 0; }
+  body:is([data-view="in"], [data-view="out"]:not([data-tab="sum"])) #hero .chip { display: none; }
   body[data-view="out"]:not([data-tab="sum"]) .hero { gap: 8px; }
   .ord > .stk { display: contents; } .ord .o1 { order: 1; } .ord .o2 { order: 2; } .ord .o3 { order: 3; } .ord .o4 { order: 4; }
 }
@@ -681,9 +675,7 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 .ez .wz-rec, .ez-edit .wz-rec { --wz-on: var(--accent); } .ez-line { margin-bottom: 14px; } .ez-quick .wz-num input { height: 44px; font-size: 16px; } .ez-quick .wz-text { height: 44px; font-size: 16px; }
 .ez-next { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin-top: 24px; padding: 14px 0 calc(14px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(to top, var(--bg) 82%, transparent); } .ez-next span { font-size: 14px; color: var(--muted); } .ez-next .btn { min-width: 120px; justify-content: center; min-height: 44px; font-size: 15px; }
 .ez-top { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; margin: 6px 0 14px; } .ez-nm { flex: 1 1 260px; min-width: 0; } .ez-nm input { width: 100%; border: 1px solid transparent; background: none; font: inherit; font-size: 17px; font-weight: 600; color: var(--ink); padding: 2px 6px; margin-left: -7px; border-radius: 6px; } .ez-nm input:is(:hover, :focus) { border-color: var(--line); } .ez-nm p { margin: 0; font-size: 14px; color: var(--muted); } .ez-top .acts { display: flex; gap: 8px; }
-.ez-ans { background: var(--band); color: #fff; border-radius: 14px; padding: 24px; } .ez-ans h2 { font-weight: 500; font-size: 24px; } .ez-ans h2 b { font-size: 34px; font-weight: 700; white-space: nowrap; } .ez-ans h2 b.neg { color: #F7C1C1; } .ez-ans > p { margin: 8px 0 18px; color: #DAD7F6; max-width: 62em; }
-.ez-flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; border-top: 1px solid rgba(255,255,255,.18); padding-top: 14px; } .ez-flow button { position: relative; border: 0; background: none; color: #fff; text-align: left; padding: 4px 14px; cursor: pointer; border-radius: 8px; } .ez-flow button:first-child { padding-left: 4px; } .ez-flow button:hover { background: rgba(255,255,255,.09); } .ez-flow small { display: block; font-size: 13px; color: #C9C5F2; } .ez-flow b { font-size: 18px; font-weight: 600; }
-.ez-flow button + button::before { content: ""; position: absolute; left: -4px; top: 50%; width: 7px; height: 7px; border: solid #AFA9EC; border-width: 1.5px 1.5px 0 0; transform: translateY(-50%) rotate(45deg); }
+.ez-ans { background: var(--band); color: #fff; border-radius: 14px; padding: 24px; } .ez-ans h4 { font-weight: 500; font-size: 24px; } .ez-ans h4 b { font-size: 34px; font-weight: 700; white-space: nowrap; } .ez-ans h4 b.neg { color: #F7C1C1; } .ez-ans > p { margin: 8px 0 18px; color: #DAD7F6; max-width: 62em; }
 .ez-cau { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 10px 14px; border-radius: 8px; background: rgba(250, 199, 117, .16); color: #FCE3B6; font-size: 14px; } .ez-cau span { flex: 1; } .ez-cau b { color: #fff; } .ez-cau .btn { color: var(--ink); }
 .ez-ans :focus-visible { outline-color: #fff; }
 .ez-cols { display: grid; grid-template-columns: minmax(0, 1fr) 312px; gap: 20px; align-items: start; margin-top: 20px; } .ez-main { display: grid; gap: 14px; min-width: 0; }
@@ -700,11 +692,11 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 .pop.pop-ez .pop-b { padding-bottom: 0; } .ez-edit h3 { font-size: 17px; margin: 0 0 4px; } .ez-ef { position: sticky; bottom: 0; display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 12px 0 calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line2); background: var(--surface); } .ez-ef p { flex: 1; margin: 0; font-size: 14px; color: var(--ink-2); }
 @media (max-width: 980px) { .ez-cols { grid-template-columns: minmax(0, 1fr); } .ez-side { position: static; max-height: none; } }
 @media (max-width: 820px) {
-  .topbar .rchip { display: none; } #lvSeg button { padding: 6px 9px; font-size: 12.5px; }
+  #lvSeg button { padding: 6px 9px; font-size: 12.5px; }
   body:not([data-scr="pro"]) .toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   .ez h2 { font-size: 23px; } .ez-home { padding-top: 14px; } .ez-lead { font-size: 15px; margin: 8px 0 18px; } .ez-ways { grid-template-columns: minmax(0, 1fr); gap: 10px; } .ez-way { padding: 16px; } .ez-how ol { grid-template-columns: minmax(0, 1fr); gap: 10px; } .ez-how li { display: grid; grid-template-columns: 18px 1fr; } .ez-how li::before { margin: 0; } .ez-how li { display: block; padding-left: 20px; position: relative; } .ez-how li::before { position: absolute; left: 0; }
   .ez-opts { grid-template-columns: minmax(0, 1fr); } .ez-opts.tight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ez-ans { padding: 18px 16px; } .ez-ans h2 { font-size: 19px; } .ez-ans h2 b { font-size: 29px; display: inline-block; } .ez-flow { grid-template-columns: minmax(0, 1fr); } .ez-flow button, .ez-flow button:first-child { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; } .ez-flow button + button { border-top: 1px solid rgba(255,255,255,.12); border-radius: 0; } .ez-flow button + button::before { display: none; } .ez-flow b { font-size: 16px; }
+  .ez-ans { padding: 18px 16px; } .ez-ans h4 { font-size: 19px; } .ez-ans h4 b { font-size: 29px; display: inline-block; }
   .ez-step { padding: 16px; } .ez-eq { flex-direction: column; flex-wrap: nowrap; gap: 6px; } .ez-g1 { align-items: center; } .ez-eq .op { width: 12px; text-align: center; } .ez-g1:first-child { padding-left: 18px; } .ez-t { flex: 1; max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; } .ez-t small { font-size: 14px; color: var(--ink-2); } .ez-t b { grid-column: 2; grid-row: 1 / 3; } .ez-t span { grid-column: 1; } .ez-cau { flex-wrap: wrap; } .ez-cau span { flex-basis: 100%; }
   .ez-top .acts .btn { min-height: 40px; }
   .ez-wf > div { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .ez-sn > div { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .ez-wf .bar, .ez-sn .bar { grid-column: 1 / -1; grid-row: 2; height: 14px; }
@@ -732,23 +724,22 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 .wz { --wz-on: var(--accent) !important; }
 .btn.primary, #hero .btn.primary, #lvSeg button[aria-pressed="true"], .wz-steps button.cur { background: var(--btn-g); border-color: transparent; background-origin: border-box; color: var(--btn-ink); }
 .ez-prog u, .wz-bar i { background: var(--btn-g); }
-#hero, .ez-ans, .ez-way.first, .wz-res { background: var(--band-bg); border: 1px solid var(--band-line); color: var(--band-ink); }
+#final, .ez-ans, .ez-way.first, .wz-res { background: var(--band-bg); border: 1px solid var(--band-line); color: var(--band-ink); }
 #hero #projName:hover { border-color: var(--band-line); } #hero #projName:focus { background: var(--band-face); border-color: var(--accent); }
 #hero .btn:not(.primary), #hero .btn:not(.primary):hover { background: var(--surface); color: var(--ink); border-color: var(--band-line); } #hero .btn:not(.primary):hover { border-color: var(--accent); }
 #hero .chip { background: var(--band-face); border-color: var(--band-line); color: var(--band-ink); }
-#hero .big { border-color: var(--band-line); } #hero .big .v, .ez-ans h2 b, .wz-res .v { color: var(--band-num); } #hero .big .v.neg, .ez-ans h2 b.neg { color: var(--bad) !important; }
-#hero .hr { column-gap: 10px; } #hero .hr > .kc { border: 0 !important; background: var(--band-face); border-radius: 10px; padding: 10px 12px !important; }
-#hero .kc.c2 .v, .ez-flow button:nth-child(2) b { color: var(--c2); } #hero .kc.c3 .v, .ez-flow button:nth-child(3) b { color: var(--c3); } #hero .kc.c4 .v, .ez-flow button:nth-child(4) b { color: var(--c4); } .ez-flow button:nth-child(1) b { color: var(--c1); } .ez-flow button:nth-child(5) b { color: var(--c5); }
-.ez-way.first span, .ez-ans > p, .wz-res .s, .ez-flow small { color: var(--band-sub); } .ez-way.first b { color: var(--band-num); }
-.ez-flow { gap: 10px; border-top: 0; padding-top: 0; } .ez-flow button, .ez-flow button:first-child { padding: 10px 14px; background: var(--band-face); border-radius: 10px; color: var(--band-ink); } .ez-flow button:hover { background: var(--surface); } .ez-flow button + button::before { display: none; }
-.ez-cau { background: var(--warn-bg); color: var(--warn); } .ez-cau b { color: inherit; } .ez-ans :focus-visible, #hero :focus-visible { outline-color: var(--accent); }
+#final .big { border-color: var(--band-line); } #final .big .v, .ez-ans h4 b, .wz-res .v { color: var(--band-num); } #final .big .v.neg, .ez-ans h4 b.neg { color: var(--bad) !important; }
+#final .hr { column-gap: 10px; } #final .hr > .kc { border: 0 !important; background: var(--band-face); border-radius: 10px; padding: 10px 12px !important; }
+#final .kc.c2 .v { color: var(--c2); } #final .kc.c3 .v { color: var(--c3); } #final .kc.c4 .v { color: var(--c4); }
+.ez-way.first span, .ez-ans > p, .wz-res .s { color: var(--band-sub); } .ez-way.first b { color: var(--band-num); }
+.ez-cau { background: var(--warn-bg); color: var(--warn); } .ez-cau b { color: inherit; } :is(.ez-ans, #hero, #final) :focus-visible { outline-color: var(--accent); }
 .ez-step { --c: var(--c1); } #ezS2, #ezS3 { --c: var(--c2); } #ezS4 { --c: var(--c3); } #ezS5 { --c: var(--c4); } #ezS6 { --c: var(--c5); }
 .ez-step h3 i { background: color-mix(in srgb, var(--c) 9%, var(--surface)); color: var(--c); } .ez-eq .ez-g1:last-child .ez-t { background: color-mix(in srgb, var(--c) 11%, var(--surface)); }
 .ez-eq .ez-g1:last-child .ez-t b, button.ez-t b { color: var(--c, var(--accent)); } button.ez-t { border-color: color-mix(in srgb, var(--c, var(--accent)) 50%, var(--line)); } button.ez-t:hover { background: color-mix(in srgb, var(--c, var(--accent)) 8%, var(--surface)); }
 .ez .bar i { background: linear-gradient(90deg, var(--s1), var(--s1b)); } .ez .bar i.sub { background: linear-gradient(90deg, var(--s3), var(--s3b)); } .ez .bar i.neg { background: var(--bad); }
-@media (max-width: 820px) { #hero .hr { gap: 8px; } #hero .hr > .kc { padding: 8px 10px !important; } .ez-flow { gap: 6px; } .ez-flow button, .ez-flow button:first-child { padding: 8px 12px; } .ez-flow button + button { border-top: 0; border-radius: 10px; } }
+@media (max-width: 820px) { #final .hr { gap: 8px; } #final .hr > .kc { padding: 8px 10px !important; } }
 /* ===== 전문가 모드 데스크톱 배치(2026-12-25): 가정 사이드바, 한 줄 결론 띠. 휴대전화는 그대로 ===== */
-.asm, .asm-h, #btnHero { display: none; }
+.asm, .asm-h { display: none; }
 @media (min-width: 821px) {
   .main { grid-template-columns: 240px minmax(0, 1fr); } .main.ed { grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); }
   .main:not(.ed) .pane-in, .main.ed .asm { display: none; }
@@ -762,22 +753,18 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
   .asm-h { display: flex; align-items: center; gap: 6px; position: sticky; top: 0; z-index: 3; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line2); border-radius: 12px; } .asm-h h2 { flex: 1; min-width: 0; margin: 0 4px; font-size: 14.5px; line-height: 1.3; }
   .asm-h .btn:disabled { opacity: .45; cursor: default; }
   #paneIn details.sec:not(.cur), #paneIn details.sec.cur > summary { display: none; }
-  #btnHero { display: inline-flex; order: 2; }
-  body:not(.hero-x) #hero { gap: 10px; padding-block: 12px; } body:not(.hero-x) #hero :is(.chip, .badge.acc, .kc .s, .big:has(.v) .s:not(:has(.badge))) { display: none; }
-  body:not(.hero-x) #hero .hr { display: flex; gap: 8px; align-items: stretch; } body:not(.hero-x) #hero .hr > .kc { flex: 1 1 0; padding: 5px 10px !important; } body:not(.hero-x) #hero .big { flex: 0 1 auto; align-self: center; padding: 0 8px 0 0; } body:not(.hero-x) #hero .big .v { font-size: 25px; }
-  body:not(.hero-x) #hero .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } body:not(.hero-x) #hero .big .k { max-width: 190px; }
 }
-@media (min-width: 821px) { body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big .k { white-space: normal; } }
-@media (min-width: 821px) and (max-width: 1180px) { body:not(.hero-x) #hero:has(.kc:nth-child(7)) .hr { flex-wrap: wrap; } body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big { flex: 1 0 100%; } body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big .k { max-width: none; } }
 @media (min-width: 821px) and (min-height: 620px) {
   .asm { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 80px); max-height: calc(100vh - 94px); max-height: calc(100dvh - 94px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .topbar.two + .gdef ~ .wrap .asm, .topbar.two + .gdef ~ .wrap .pane-in { top: calc(env(safe-area-inset-top, 0px) + 122px); max-height: calc(100vh - 136px); }
 }
-@media (min-width: 1360px) {
-  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) { display: flex; align-items: center; gap: 12px; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) > div:first-child { display: contents; }
-  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .hr { order: 1; flex: 1 1 0; min-width: 0; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .ctx { order: 2; flex: none; flex-wrap: nowrap; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .namerow .btn { order: 3; flex: none; }
-  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) #projName { flex: 0 1 auto; min-width: 7em; max-width: 13em; }
-}
+/* ===== 결과는 계산 순서의 마지막에 한 번(2026-12-25): 맨 위에는 이름과 단추만 ===== */
+#hero { padding-block: 12px; background: var(--surface); border: 1px solid var(--line2); color: var(--ink); } #hero #projName { color: var(--ink); } #hero .chip { background: var(--surface2); border-color: var(--line2); color: var(--ink-2); }
+#final > h3 { margin: 0 0 12px; padding: 0; border: 0; font-size: 16px; } .fin .hr { row-gap: 10px; } .fin .big { border-bottom: 0; padding-bottom: 4px; }
+@media (min-width: 821px) { .fin .hr, .fin .hr:has(> .kc:nth-child(7)), .fin .hr:not(:has(> .kc:nth-child(7))) { grid-template-columns: repeat(5, minmax(0, 1fr)); } .fin .hr:not(:has(> .kc:nth-child(7))) { grid-template-columns: repeat(5, minmax(0, 1fr)); } .fin .hr:has(> .kc:nth-child(7)) { grid-template-columns: repeat(6, minmax(0, 1fr)); } .fin .hr > .big { grid-column: 1 / -1; } }
+@media (min-width: 821px) and (max-width: 1180px) { .fin .hr:has(> .kc:nth-child(7)) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ez-step .ez-ans { margin-top: 18px; padding: 20px; } .ez-step .ez-ans h4 { margin: 0; } .ez-step .ez-ans > p:last-child { margin-bottom: 0; }
+.ez-how { margin: 0 0 14px; } .ez-how h2 { font-size: 22px; margin: 0 0 4px; } .ez-how p { margin: 0; color: var(--muted); }
 </style>
 
 <header class="topbar glass" id="topbar">
@@ -785,7 +772,6 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
   <nav class="tabs" data-pro role="tablist" id="tabs" aria-label="결과 보기"><span class="ind" aria-hidden="true"></span></nav>
   <div class="tb-right">
     <div class="seg" id="lvSeg" role="group" aria-label="사용 방식"><button type="button" data-lv="easy" aria-pressed="true">간편<span class="lg-only"> 모드</span></button><button type="button" data-lv="pro" aria-pressed="false">전문가<span class="lg-only"> 모드</span></button></div>
-    <span class="rchip" data-pro id="rchip" aria-live="polite"></span>
     <button class="tsw" id="btnTheme" type="button" role="switch" aria-checked="false" aria-label="다크 모드" title="라이트 / 다크 모드"><svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 11.6A6.8 6.8 0 0 1 8.4 3.5a6.8 6.8 0 1 0 8.1 8.1z"/></svg><span class="k"><svg class="i-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 11.6A6.8 6.8 0 0 1 8.4 3.5a6.8 6.8 0 1 0 8.1 8.1z"/></svg></span></button>
     <button class="gbtn glass" id="btnMore" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="시나리오와 파일 메뉴" title="시나리오와 파일 메뉴"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.5" cy="10" r="1.6"/></svg></button>
   </div>
@@ -794,7 +780,7 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 <svg class="gdef" aria-hidden="true" focusable="false"><defs><linearGradient id="gf1" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient><linearGradient id="gf2" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient><linearGradient id="gf3" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient></defs></svg>
 <main class="ez" id="easy"></main>
 <div class="wrap" data-pro hidden>
-  <section class="hero card" id="hero" aria-label="결론">
+  <section class="hero card" id="hero" aria-label="시나리오">
     <div>
       <div class="namerow">
         <input id="projName" aria-label="시나리오 이름" placeholder="시나리오 이름" autocomplete="off">
@@ -803,12 +789,11 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
       </div>
       <div class="ctx" id="ctx"></div>
     </div>
-    <div class="hr" id="kpis"></div>
   </section>
 
   <div class="main" id="main" data-view="in">
     <section class="pane-in" id="paneIn" aria-label="입력"></section>
-    <section class="pane-out" aria-label="결과"><div id="tabBody"></div></section>
+    <section class="pane-out" aria-label="결과"><div id="tabBody"></div><div id="finHold" hidden><section class="card fin" id="final" aria-label="계산 결과"><h3>계산 결과</h3><div class="hr" id="kpis"></div></section></div></section>
   </div>
 
   <footer class="refinfo" id="refinfo" aria-label="참고 정보"></footer>
@@ -1746,8 +1731,9 @@ function selectTab(id) {
   renderTab();
 }
 function renderTab() {
-  const body = $("#tabBody");
+  const body = $("#tabBody"), fin = $("#final"); $("#finHold").append(fin); // 다시 그리기 전에 옮겨 둠
   ({ sum: isLo() ? renderSummary : renderAsset, cf: renderCF, sens: renderSens, cmp: renderCmp, deals: renderDeals, pnl: renderPnl, bm: renderBM }[curTab])(body);
+  const sl = $("#finSlot"); if (sl) sl.replaceWith(fin);
   foldNotes(body); alignHeads(body);
   keepDetails(body);
 }
@@ -1795,8 +1781,7 @@ function renderAsset(body) {
   const yrs = R.years.filter((y) => y.rev > 0.0005);
   const revTbl = `<div class="tbl-wrap"><table class="grid"><thead><tr><th>연도</th><th>미국</th><th>EU4+UK</th><th>한국</th><th>합계</th></tr></thead><tbody>${yrs.map((y) => `<tr><td>${y.year}</td><td>${fmt.usd(y.sUS)}</td><td>${fmt.usd(y.sEU)}</td><td>${fmt.usd(y.sKR)}</td><td>${fmt.usd(y.rev)}</td></tr>`).join("")}</tbody></table></div>`;
   R.__ind = S.indication;
-  body.innerHTML = (R.multi ? `<div class="card"><h3>적응증별 rNPV<small>같은 물질의 병행 적응증, 수정은 단계형 입력 3단계에서. 이 탭의 나머지 표는 주 적응증 기준</small></h3>${wzMultiHtml(R)}</div>` : "") + (R.neg ? `<div class="card w-bad"><h3>${R.multi ? "주 적응증 " : ""}rNPV가 음수인 이유<small>$M</small></h3><p>${esc(R.neg.text)}.${R.neg.be ? ` 피크매출이 지금 가정의 ${R.neg.be.toFixed(1)}배면 rNPV가 0이 됩니다.` : ""}</p>
-    <p class="note" style="margin-top:6px">중단하면 드는 비용은 참고값입니다. rNPV는 중간에 멈추는 선택을 반영하지 않는 통상 산식이라 결과 값은 바꾸지 않았습니다.</p></div>` : "") + `
+  body.innerHTML = `
   <details class="card cardd" data-k="ov" ${DSTATE.ov ? "open" : ""}><summary>개발 단계 개관<small>칸을 누르면 해당 입력으로 이동, $M</small></summary>
     <div class="tbl-wrap ovt-wrap"><table class="grid ovt"><thead>${ovHead}</thead><tbody>${ovBody}</tbody></table></div>
     <div class="ov-cards">${ovCards}</div></details>
@@ -1806,6 +1791,10 @@ function renderAsset(body) {
   </div>
   <div class="card"><h3>연도별 매출<small>성공 가정, 지역별, $M</small></h3><div class="legend"><span><i style="background:var(--s1)"></i>미국</span><span><i style="background:var(--s2)"></i>EU4+UK</span><span><i style="background:var(--s3)"></i>한국</span></div><div class="chart" id="chRev"></div>
     <div class="chartfoot"><details class="mini" data-k="revtbl"><summary>결과 표</summary>${revTbl}</details><div class="note">출처: 이 화면의 입력으로 계산한 모델 값(엑셀 연도별모델 시트와 같은 로직). 벤치마크 원문은 근거 탭.</div></div></div>
+  ${(R.multi ? `<div class="card"><h3>적응증별 rNPV<small>같은 물질의 병행 적응증, 수정은 단계형 입력 3단계에서. 이 탭의 나머지 표는 주 적응증 기준</small></h3>${wzMultiHtml(R)}</div>` : "")}
+  <div id="finSlot"></div>
+  ${(R.neg ? `<div class="card w-bad"><h3>${R.multi ? "주 적응증 " : ""}rNPV가 음수인 이유<small>$M</small></h3><p>${esc(R.neg.text)}.${R.neg.be ? ` 피크매출이 지금 가정의 ${R.neg.be.toFixed(1)}배면 rNPV가 0이 됩니다.` : ""}</p>
+    <p class="note" style="margin-top:6px">중단하면 드는 비용은 참고값입니다. rNPV는 중간에 멈추는 선택을 반영하지 않는 통상 산식이라 결과 값은 바꾸지 않았습니다.</p></div>` : "")}
   <div class="card"><h3>기술이전 조건 보기<small>같은 입력으로 계산</small></h3><p style="margin:0 0 10px">이 자산을 ${esc(E.PHASES[loOpts(S).target])}에서 넘길 때의 계약 조건과 배분율을 유사 거래로 추정합니다. 체결 시점의 세전 가치로 계산하므로 위 rNPV와 숫자가 다르며, 두 값이 이어지는 과정은 기술이전 화면의 가치 연결 표에 있습니다.</p><button class="btn" type="button" id="toLo">기술이전 화면으로</button></div>`;
   drawRevenue($("#chRev"));
   body.querySelector("#toLo").onclick = () => setMode("lo");
@@ -1974,7 +1963,7 @@ function renderLoStrip() {
   const ctxBase = `<span class="chip" title="${esc(S.indication)}">${esc(S.indication.replace(/\s*\([\x20-\x7e]+\)$/, ""))}</span><span class="chip">${esc(S.modality)}</span><span class="chip">${esc(S.stage)} → ${esc(LR ? E.PHASES[LR.opts.target] : S.lo.targetStage)}</span>`;
   if (!LR) {
     $("#kpis").innerHTML = `<div class="big"><div class="k">계산할 수 없음</div><div class="s">${esc(LO_ERR || "")}</div></div>`;
-    $("#ctx").innerHTML = ctxBase; $("#rchip").textContent = "–"; return;
+    $("#ctx").innerHTML = ctxBase; return;
   }
   const r = LR, t = r.timing, mk = r.market.terms, v = r.value;
   const J = r.judge, A = r.add, thJ = A ? A.theta : r.theta, assume = assumeText();
@@ -1989,7 +1978,6 @@ function renderLoStrip() {
     kpi("오늘 기준 기대가치 (세전, 배분 전)", r.DV0rep.v == null ? "–" : `$${m0(r.DV0rep.v)}M`, r.DV0rep.v == null ? esc(r.dv0Warn || "") : dvText(r)),
     kpi("내재 피크매출", r.implied ? `$${m0(r.implied.peak, 0)}M` : "–", r.implied ? `현재 가정 ${r.implied.mult.toFixed(1)}배` : ""),
   ].join("");
-  const rc = $("#rchip"); rc.textContent = J.mode === "licensee" ? `도입사 NPV ${m0(J.licNPV)}` : `배분율 ${pc0(thJ)}`; rc.classList.toggle("neg", J.mode === "licensee" || J.code === "over");
   if (!isMobile() && $("#tabs").children.length > 1) fitTopbar();
   const all = allWarnings(), w = all.filter((x) => x.startsWith("⚠")).length, i = all.length - w, ovs = E.countOverrides(S);
   $("#ctx").innerHTML = ctxBase + `<span class="badge acc">완화 ${r.comps.level}단계, ${r.comps.sample.length}건${r.mix ? ` + 직전 단계 ${r.mix.prev.sample.length}건` : ""}</span>` +
@@ -2006,7 +1994,6 @@ function renderAssetStrip() {
     kpi("합산 피크매출", `$${fmt.usd(R.peakTotal, 0)}M`, `미국 ${fmt.usd(R.reg.US.peak, 0)}`, "c2"),
     kpi("LOE 이후 비중", R.loeShare === null ? "n/m" : fmt.pct(R.loeShare), `판매 ${fmt.yr(R.sellYears)}년`, "c2"),
   ].join("");
-  const rc = $("#rchip"); rc.textContent = MU ? `rNPV 합산 $${fmt.usd(MU.total)}M` : `rNPV $${fmt.usd(R.rnpv)}M`; rc.classList.toggle("neg", neg);
   if (!isMobile() && $("#tabs").children.length > 1) fitTopbar();
   const all = allWarnings(), w = all.filter((x) => x.startsWith("⚠")).length, i = all.length - w;
   const ovs = E.countOverrides(S);
@@ -2052,13 +2039,10 @@ function renderSummary(body) {
       <p class="note" style="margin-top:10px">협상에서 시장 사례는 요구 조건의 출발점, 가치 기준은 내려가지 않을 하한으로 봅니다. 두 조건의 격차가 클수록 유사 거래의 조건이 이 자산의 현재 매출 가정으로는 설명되지 않는다는 뜻입니다.${r.reach.miss > 0 ? " " + esc(reachText(r)) + "입니다." : ""}</p></div>`;
   })();
   body.innerHTML = `
-  ${bars}
   <div class="cols2">
     ${termCard("시장 사례(요구 앵커)", `유사 거래 ${c.sample.length}건${r.mix ? `과 직전 단계 ${r.mix.prev.sample.length}건` : ""} ${esc(LO_LISTS.level[{ q1: 0, med: 1, q3: 2, mean: 3 }[r.level]])}, 완화 ${c.level}단계, $M`, r.market.terms, r.market.lic, r.theta, r.add ? r.verdict : r.judge, r.market.pv, "mkt")}
     ${v ? termCard("가치 기준(방어 하한)", `목표 배분율 ${pc0(r.thetaTarget)} 역산, 배율 ${r.k.toFixed(3)}`, v.terms, v.lic, r.thetaTarget, vv, v.pv, "val") : `<div class="card w-bad"><h3>가치 기준(방어 하한)<small>산출 불가</small></h3><p class="${r.neg ? "" : "note"}">${r.terrOpen ? "넘기는 권리 지역을 골라야 계산합니다." : r.vNonPos ? `기술이전 시점 세전 자산 rNPV가 ${m0(r.V)}로 0 이하라 목표 배분율에 맞춘 조건을 만들 수 없습니다.${r.neg ? " " + esc(r.neg.text) + "." + (r.neg.be ? ` 피크매출이 지금 가정의 ${r.neg.be.toFixed(1)}배면 0이 됩니다.` : "") : " 매출 가정을 확인하세요."}` : `로열티 현재가치(${m0(r.market.lic.royPV)})만으로 목표 배분율 ${pc0(r.thetaTarget)}의 몫(${m0(r.thetaTarget * r.V)})을 넘습니다. 로열티율을 낮추거나 목표 배분율을 올려 보세요.`}</p></div>`}
   </div>
-  ${r.scen ? `<div class="card"><h3>보수, 중립, 낙관 시나리오<small>시장 사례 기준, $M</small></h3><div class="tbl-wrap"><table class="grid fz"><thead><tr><th>시나리오</th><th>가정</th><th>세전 자산 rNPV</th><th>선급금</th><th>총액</th><th>수취액 PV</th><th>배분율</th><th>오늘 기준 기대가치</th></tr></thead><tbody>${r.scen.map((x, i) => `<tr${i === 1 ? ' style="font-weight:600"' : ""}><td>${x.name}</td><td class="note">피크 ×${x.peakMult.toFixed(1)}, 할인율 ${trim((x.disc * 100).toFixed(2))}%, ${esc(LO_LISTS.level[{ q1: 0, med: 1, q3: 2 }[x.level]])}${x.noSm ? ", 판매 마일스톤 제외" : ""}</td><td class="${x.V < 0 ? "neg" : ""}">${m0(x.V)}</td><td>${m0(x.up)}</td><td>${m0(x.noSm ? x.totNoSm : x.tot)}</td><td>${m0(x.pv)}</td><td>${pc0(x.theta)}</td><td class="${x.rep.v < 0 ? "neg" : ""}">${m0(x.rep.v)}${x.rep.v != null && x.rep.basis === "value" ? '<br><span class="note">가치 기준</span>' : ""}</td></tr>`).join("")}</tbody></table></div>
-    <p class="note" style="margin-top:8px">중립은 현재 입력값. 보수는 피크 −20%, 할인율 +2%p, 유사 거래 1사분위, 판매 마일스톤 제외(신고서 관행). 낙관은 피크 +20%, 할인율 −2%p, 3사분위. ±2%p는 모델 가정치로, 기본 13%면 15%와 11%입니다. 보수와 낙관은 수취 금액 기준이며 배분율의 방향과 다를 수 있습니다(보수 쪽 배분율이 더 높게 나오기도 함).</p></div>` : ""}
   <div class="cols2 top ord"><div class="stk">
     <div class="card o1"><h3>rNPV 합리성<small>기술이전 시점 기준</small></h3><div class="tbl-wrap"><table class="grid kv"><tbody>
       <tr><td>세전 자산 rNPV (분모)</td><td>${m0(r.V)}</td></tr>
@@ -2096,6 +2080,10 @@ function renderSummary(body) {
   </div>
   ${addCard(r)}
   ${licCards()}
+  ${bars}
+  ${r.scen ? `<div class="card"><h3>보수, 중립, 낙관 시나리오<small>시장 사례 기준, $M</small></h3><div class="tbl-wrap"><table class="grid fz"><thead><tr><th>시나리오</th><th>가정</th><th>세전 자산 rNPV</th><th>선급금</th><th>총액</th><th>수취액 PV</th><th>배분율</th><th>오늘 기준 기대가치</th></tr></thead><tbody>${r.scen.map((x, i) => `<tr${i === 1 ? ' style="font-weight:600"' : ""}><td>${x.name}</td><td class="note">피크 ×${x.peakMult.toFixed(1)}, 할인율 ${trim((x.disc * 100).toFixed(2))}%, ${esc(LO_LISTS.level[{ q1: 0, med: 1, q3: 2 }[x.level]])}${x.noSm ? ", 판매 마일스톤 제외" : ""}</td><td class="${x.V < 0 ? "neg" : ""}">${m0(x.V)}</td><td>${m0(x.up)}</td><td>${m0(x.noSm ? x.totNoSm : x.tot)}</td><td>${m0(x.pv)}</td><td>${pc0(x.theta)}</td><td class="${x.rep.v < 0 ? "neg" : ""}">${m0(x.rep.v)}${x.rep.v != null && x.rep.basis === "value" ? '<br><span class="note">가치 기준</span>' : ""}</td></tr>`).join("")}</tbody></table></div>
+    <p class="note" style="margin-top:8px">중립은 현재 입력값. 보수는 피크 −20%, 할인율 +2%p, 유사 거래 1사분위, 판매 마일스톤 제외(신고서 관행). 낙관은 피크 +20%, 할인율 −2%p, 3사분위. ±2%p는 모델 가정치로, 기본 13%면 15%와 11%입니다. 보수와 낙관은 수취 금액 기준이며 배분율의 방향과 다를 수 있습니다(보수 쪽 배분율이 더 높게 나오기도 함).</p></div>` : ""}
+  <div id="finSlot"></div>
   <p class="note">검토용 추정 도구이며 공식 밸류에이션 의견이 아닙니다. 시장 사례 기준과 가치 기준은 항상 함께 보십시오.</p>`;
 }
 // 가치 연결: 체결 시점 세전 자산 가치(배분율의 분모)와 자산 가치 화면의 rNPV를 한 표로 이음
