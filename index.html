@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#F4F6F9" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0F151C" media="(prefers-color-scheme: dark)"><meta name="robots" content="noindex,nofollow"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="신약 가치평가"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icons/favicon-32.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#F8F9FC" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0F151C" media="(prefers-color-scheme: dark)"><meta name="robots" content="noindex,nofollow"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="신약 가치평가"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icons/favicon-32.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>신약 가치평가</title>
 <meta name="claude:search" content="신약 후보물질의 자산 가치(rNPV)와 기술이전 조건을 한 입력으로 계산하는 도구입니다. 적응증, 단계, 시장 가정을 넣으면 지역별 피크매출, 현금흐름, 민감도와 유사 거래 기반 계약 조건, 배분율, 라이선서 손익을 보여 주고 제출용 엑셀로 내보냅니다.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -710,6 +710,74 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
   .ez-wf > div { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .ez-sn > div { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .ez-wf .bar, .ez-sn .bar { grid-column: 1 / -1; grid-row: 2; height: 14px; }
 }
 @media (max-width: 359px) { .tb-title h1 { font-size: 13px; letter-spacing: -.03em; } .topbar { gap: 4px; } #lvSeg button { padding: 6px 7px; font-size: 12px; } }
+/* ===== 색 구성(2026-12-25): 밝은 바탕, 결론 영역에만 은은한 여러 색 번짐, 계산 단계별 숫자 색 =====
+   c1 환자, c2 매출과 시기, c3 이익, c4 성공확률, c5 현재 가치. 노랑과 빨강은 주의와 경고에만 사용 */
+:root { --bg: #F8F9FC; --surface2: #F1F4F8; --accent: #5A45D6; --accent-soft: #ECE9FD; --mkt: #5A45D6; --mkt-soft: #ECE9FD;
+  --band: #FBFAFF; --band-ink: #152033; --band-sub: #55637A; --band-line: #E3DFF6; --band-face: rgba(255,255,255,.72); --band-num: #4B36C4;
+  --band-bg: radial-gradient(60% 120% at 8% 0%, #CFE6FF 0%, transparent 70%), radial-gradient(55% 130% at 48% 0%, #DDD6FF 0%, transparent 72%), radial-gradient(60% 130% at 96% 10%, #FFD9E6 0%, transparent 70%), radial-gradient(50% 110% at 75% 110%, #D3F5EE 0%, transparent 70%), #FBFAFF;
+  --btn-g: linear-gradient(100deg, #3B6BE8, #7A45DC); --btn-ink: #FFFFFF;
+  --c1: #1D5FD0; --c2: #08727F; --c3: #2C7A3F; --c4: #7340C4; --c5: #B72E6B;
+  --s1: #5B7BF0; --s2: #1BA3AE; --s3: #DE6FA6; --s1b: #8B6BEE; --s2b: #6CD0C6; --s3b: #F0AECB; --f1: url(#gf1); --f2: url(#gf2); --f3: url(#gf3); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --band: #1B2233; --band-ink: #E6ECF2; --band-sub: #AEB9CF; --band-line: #34405A; --band-face: rgba(255,255,255,.07); --band-num: #C9BEFF;
+  --band-bg: radial-gradient(60% 120% at 8% 0%, #20385C 0%, transparent 70%), radial-gradient(55% 130% at 48% 0%, #322B5E 0%, transparent 72%), radial-gradient(60% 130% at 96% 10%, #4A2740 0%, transparent 70%), radial-gradient(50% 110% at 75% 110%, #173F40 0%, transparent 70%), #1B2233;
+  --btn-g: linear-gradient(100deg, #8FB2FA, #B9A0F5); --btn-ink: #0F151C;
+  --c1: #8FB8FF; --c2: #6FD3D6; --c3: #8BD6A0; --c4: #C3A8F5; --c5: #F49BC0;
+  --s1: #7F8DF0; --s2: #2BB0B4; --s3: #D877A4; --s1b: #A58CF2; --s2b: #5FC9C2; --s3b: #E79ABD; } }
+:root[data-theme="dark"] { --band: #1B2233; --band-ink: #E6ECF2; --band-sub: #AEB9CF; --band-line: #34405A; --band-face: rgba(255,255,255,.07); --band-num: #C9BEFF;
+  --band-bg: radial-gradient(60% 120% at 8% 0%, #20385C 0%, transparent 70%), radial-gradient(55% 130% at 48% 0%, #322B5E 0%, transparent 72%), radial-gradient(60% 130% at 96% 10%, #4A2740 0%, transparent 70%), radial-gradient(50% 110% at 75% 110%, #173F40 0%, transparent 70%), #1B2233;
+  --btn-g: linear-gradient(100deg, #8FB2FA, #B9A0F5); --btn-ink: #0F151C;
+  --c1: #8FB8FF; --c2: #6FD3D6; --c3: #8BD6A0; --c4: #C3A8F5; --c5: #F49BC0;
+  --s1: #7F8DF0; --s2: #2BB0B4; --s3: #D877A4; --s1b: #A58CF2; --s2b: #5FC9C2; --s3b: #E79ABD; }
+.gdef { position: absolute; width: 0; height: 0; } #gf1 stop { stop-color: var(--s1); } #gf1 stop + stop { stop-color: var(--s1b); } #gf2 stop { stop-color: var(--s2); } #gf2 stop + stop { stop-color: var(--s2b); } #gf3 stop { stop-color: var(--s3); } #gf3 stop + stop { stop-color: var(--s3b); }
+.wz { --wz-on: var(--accent) !important; }
+.btn.primary, #hero .btn.primary, #lvSeg button[aria-pressed="true"], .wz-steps button.cur { background: var(--btn-g); border-color: transparent; background-origin: border-box; color: var(--btn-ink); }
+.ez-prog u, .wz-bar i { background: var(--btn-g); }
+#hero, .ez-ans, .ez-way.first, .wz-res { background: var(--band-bg); border: 1px solid var(--band-line); color: var(--band-ink); }
+#hero #projName:hover { border-color: var(--band-line); } #hero #projName:focus { background: var(--band-face); border-color: var(--accent); }
+#hero .btn:not(.primary), #hero .btn:not(.primary):hover { background: var(--surface); color: var(--ink); border-color: var(--band-line); } #hero .btn:not(.primary):hover { border-color: var(--accent); }
+#hero .chip { background: var(--band-face); border-color: var(--band-line); color: var(--band-ink); }
+#hero .big { border-color: var(--band-line); } #hero .big .v, .ez-ans h2 b, .wz-res .v { color: var(--band-num); } #hero .big .v.neg, .ez-ans h2 b.neg { color: var(--bad) !important; }
+#hero .hr { column-gap: 10px; } #hero .hr > .kc { border: 0 !important; background: var(--band-face); border-radius: 10px; padding: 10px 12px !important; }
+#hero .kc.c2 .v, .ez-flow button:nth-child(2) b { color: var(--c2); } #hero .kc.c3 .v, .ez-flow button:nth-child(3) b { color: var(--c3); } #hero .kc.c4 .v, .ez-flow button:nth-child(4) b { color: var(--c4); } .ez-flow button:nth-child(1) b { color: var(--c1); } .ez-flow button:nth-child(5) b { color: var(--c5); }
+.ez-way.first span, .ez-ans > p, .wz-res .s, .ez-flow small { color: var(--band-sub); } .ez-way.first b { color: var(--band-num); }
+.ez-flow { gap: 10px; border-top: 0; padding-top: 0; } .ez-flow button, .ez-flow button:first-child { padding: 10px 14px; background: var(--band-face); border-radius: 10px; color: var(--band-ink); } .ez-flow button:hover { background: var(--surface); } .ez-flow button + button::before { display: none; }
+.ez-cau { background: var(--warn-bg); color: var(--warn); } .ez-cau b { color: inherit; } .ez-ans :focus-visible, #hero :focus-visible { outline-color: var(--accent); }
+.ez-step { --c: var(--c1); } #ezS2, #ezS3 { --c: var(--c2); } #ezS4 { --c: var(--c3); } #ezS5 { --c: var(--c4); } #ezS6 { --c: var(--c5); }
+.ez-step h3 i { background: color-mix(in srgb, var(--c) 9%, var(--surface)); color: var(--c); } .ez-eq .ez-g1:last-child .ez-t { background: color-mix(in srgb, var(--c) 11%, var(--surface)); }
+.ez-eq .ez-g1:last-child .ez-t b, button.ez-t b { color: var(--c, var(--accent)); } button.ez-t { border-color: color-mix(in srgb, var(--c, var(--accent)) 50%, var(--line)); } button.ez-t:hover { background: color-mix(in srgb, var(--c, var(--accent)) 8%, var(--surface)); }
+.ez .bar i { background: linear-gradient(90deg, var(--s1), var(--s1b)); } .ez .bar i.sub { background: linear-gradient(90deg, var(--s3), var(--s3b)); } .ez .bar i.neg { background: var(--bad); }
+@media (max-width: 820px) { #hero .hr { gap: 8px; } #hero .hr > .kc { padding: 8px 10px !important; } .ez-flow { gap: 6px; } .ez-flow button, .ez-flow button:first-child { padding: 8px 12px; } .ez-flow button + button { border-top: 0; border-radius: 10px; } }
+/* ===== 전문가 모드 데스크톱 배치(2026-12-25): 가정 사이드바, 한 줄 결론 띠. 휴대전화는 그대로 ===== */
+.asm, .asm-h, #btnHero { display: none; }
+@media (min-width: 821px) {
+  .main { grid-template-columns: 240px minmax(0, 1fr); } .main.ed { grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); }
+  .main:not(.ed) .pane-in, .main.ed .asm { display: none; }
+  .asm { display: block; padding: 6px; background: var(--surface); border: 1px solid var(--line2); border-radius: 12px; }
+  .asm section { padding: 3px 0 4px; } .asm section + section { border-top: 1px solid var(--line2); }
+  .asm section button { display: flex; width: 100%; align-items: baseline; gap: 8px; border: 0; background: none; color: var(--ink); text-align: left; padding: 2px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; line-height: 1.45; }
+  .asm section button:hover { background: var(--accent-soft); } .asm .t { font-size: 13px; font-weight: 600; color: var(--accent); }
+  .asm .r span { flex: none; color: var(--muted); } .asm .r b { flex: 1; min-width: 0; text-align: right; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; } .asm .r b.need { color: var(--warn); }
+  .asm .r i { font-style: normal; font-weight: 500; font-size: 11px; margin-right: 5px; padding: 0 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
+  .asm .ft { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 4px 4px; border-top: 1px solid var(--line2); } .asm .ft .btn { justify-content: center; padding-inline: 4px; white-space: nowrap; }
+  .asm-h { display: flex; align-items: center; gap: 6px; position: sticky; top: 0; z-index: 3; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line2); border-radius: 12px; } .asm-h h2 { flex: 1; min-width: 0; margin: 0 4px; font-size: 14.5px; line-height: 1.3; }
+  .asm-h .btn:disabled { opacity: .45; cursor: default; }
+  #paneIn details.sec:not(.cur), #paneIn details.sec.cur > summary { display: none; }
+  #btnHero { display: inline-flex; order: 2; }
+  body:not(.hero-x) #hero { gap: 10px; padding-block: 12px; } body:not(.hero-x) #hero :is(.chip, .badge.acc, .kc .s, .big:has(.v) .s:not(:has(.badge))) { display: none; }
+  body:not(.hero-x) #hero .hr { display: flex; gap: 8px; align-items: stretch; } body:not(.hero-x) #hero .hr > .kc { flex: 1 1 0; padding: 5px 10px !important; } body:not(.hero-x) #hero .big { flex: 0 1 auto; align-self: center; padding: 0 8px 0 0; } body:not(.hero-x) #hero .big .v { font-size: 25px; }
+  body:not(.hero-x) #hero .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } body:not(.hero-x) #hero .big .k { max-width: 190px; }
+}
+@media (min-width: 821px) { body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big .k { white-space: normal; } }
+@media (min-width: 821px) and (max-width: 1180px) { body:not(.hero-x) #hero:has(.kc:nth-child(7)) .hr { flex-wrap: wrap; } body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big { flex: 1 0 100%; } body:not(.hero-x) #hero:has(.kc:nth-child(7)) .big .k { max-width: none; } }
+@media (min-width: 821px) and (min-height: 620px) {
+  .asm { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 80px); max-height: calc(100vh - 94px); max-height: calc(100dvh - 94px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .topbar.two + .gdef ~ .wrap .asm, .topbar.two + .gdef ~ .wrap .pane-in { top: calc(env(safe-area-inset-top, 0px) + 122px); max-height: calc(100vh - 136px); }
+}
+@media (min-width: 1360px) {
+  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) { display: flex; align-items: center; gap: 12px; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) > div:first-child { display: contents; }
+  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .hr { order: 1; flex: 1 1 0; min-width: 0; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .ctx { order: 2; flex: none; flex-wrap: nowrap; } body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) .namerow .btn { order: 3; flex: none; }
+  body:not(.hero-x) #hero:not(:has(.kc:nth-child(7))) #projName { flex: 0 1 auto; min-width: 7em; max-width: 13em; }
+}
 </style>
 
 <header class="topbar glass" id="topbar">
@@ -723,6 +791,7 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
   </div>
 </header>
 
+<svg class="gdef" aria-hidden="true" focusable="false"><defs><linearGradient id="gf1" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient><linearGradient id="gf2" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient><linearGradient id="gf3" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient></defs></svg>
 <main class="ez" id="easy"></main>
 <div class="wrap" data-pro hidden>
   <section class="hero card" id="hero" aria-label="결론">
@@ -762,6 +831,7 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 <script src="lib/lo_xlsx.js"></script>
 <script src="lib/wizard.js"></script>
 <script src="lib/easy.js"></script>
+<script src="lib/side.js"></script>
 <script>
 "use strict";
 const D = window.RNPV_DATA;
@@ -1559,6 +1629,7 @@ function runNow() {
   refreshPlaceholders();
   renderContext();
   renderStrip();
+  sideSync();
   renderTab();
   if (EZ.scr === "story") ezStory();
   persistDraft();
@@ -1598,7 +1669,7 @@ function renderContext() {
   renderLoContext();
 }
 
-function kpi(k, v, sub) { return `<div class="kc"><div class="k">${k}</div><div class="v">${v}</div><div class="s" title="${String(sub || "").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;")}">${sub || "&nbsp;"}</div></div>`; }
+function kpi(k, v, sub, tone) { return `<div class="kc${tone ? " " + tone : ""}"><div class="k">${k}</div><div class="v">${v}</div><div class="s" title="${String(sub || "").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;")}">${sub || "&nbsp;"}</div></div>`; }
 // ---------------------------------------------------------------- tabs
 const TABSET = {
   asset: [["sum", "요약"], ["cf", "현금흐름"], ["sens", "민감도"], ["bm", "근거"]],
@@ -1814,6 +1885,7 @@ function goInput(key, k) {
   const el = document.getElementById("f_" + key + "_" + k); if (!el) return;
   if (isMobile()) setView("in");
   const sec = el.closest("details.sec"); if (sec && !sec.open) sec.open = true;
+  if (!isMobile()) { sideOpen(sdKey(sec), el.id); return; }
   requestAnimationFrame(() => {
     el.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" });
     el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
@@ -1912,8 +1984,8 @@ function renderLoStrip() {
   $("#kpis").innerHTML = big + [
     kpi("체결 예상", t.label, `지금부터 ${t.T.toFixed(2)}년`),
     kpi(E.PHASES[t.ss] + " 도달 확률", fmt.pct(t.P), t.after ? "결과 확인 후" : "단계 진행 중"),
-    kpi(`<i style="background:#AFA9EC"></i>시장 사례, 요구 앵커 ($M)`, `${m0(mk.up, 0)} / ${m0(mk.tot, 0)}`, `${r.comps.sample.length}건${r.mix ? `과 직전 단계 ${r.mix.prev.sample.length}건` : ""} ${["1사분위", "중앙값", "3사분위", "평균"][{ q1: 0, med: 1, q3: 2, mean: 3 }[r.level]]}${mk.upMode && mk.upMode !== "comps" ? ", 선급금 = 총액 × " + pc0(mk.btgShare) + (mk.upMode === "btgHalf" ? " × 50%" : "") : ""}${r.comps.kr ? `. 한국 라이선서 ${r.comps.kr.n}건(${r.comps.kr.sameStage ? "같은 단계" : "전 단계"}) 중앙값 ${m0(r.comps.kr.up, 0)} / ${m0(r.comps.kr.tot, 0)}` : ""}${r.sameTgt && r.sameTgt.any.n ? `. 같은 표적 ${r.sameTgt.any.n}건 중앙값 ${m0(r.sameTgt.any.up, 0)} / ${m0(r.sameTgt.any.tot, 0)}` : ""}. 오차 ×${r.errBand.upMult.toFixed(1)}, ×${r.errBand.totMult.toFixed(1)}`),
-    kpi(`<i style="background:#5DCAA5"></i>가치 기준, 방어 하한 ($M)`, v ? `${m0(v.terms.up)} / ${m0(v.terms.tot, 0)}` : "산출 불가", r.terrOpen ? "권리 지역 선택 필요" : `목표 배분율 ${pc0(r.thetaTarget)}. ${floorText(r)}${r.valueAdd && r.valueAdd.k > 0 ? `. 추가 적응증 포함 시 ${m0(r.valueAdd.up)} / ${m0(r.valueAdd.tot, 0)}` : ""}`),
+    kpi(`<i style="background:var(--mkt)"></i>시장 사례, 요구 앵커 ($M)`, `${m0(mk.up, 0)} / ${m0(mk.tot, 0)}`, `${r.comps.sample.length}건${r.mix ? `과 직전 단계 ${r.mix.prev.sample.length}건` : ""} ${["1사분위", "중앙값", "3사분위", "평균"][{ q1: 0, med: 1, q3: 2, mean: 3 }[r.level]]}${mk.upMode && mk.upMode !== "comps" ? ", 선급금 = 총액 × " + pc0(mk.btgShare) + (mk.upMode === "btgHalf" ? " × 50%" : "") : ""}${r.comps.kr ? `. 한국 라이선서 ${r.comps.kr.n}건(${r.comps.kr.sameStage ? "같은 단계" : "전 단계"}) 중앙값 ${m0(r.comps.kr.up, 0)} / ${m0(r.comps.kr.tot, 0)}` : ""}${r.sameTgt && r.sameTgt.any.n ? `. 같은 표적 ${r.sameTgt.any.n}건 중앙값 ${m0(r.sameTgt.any.up, 0)} / ${m0(r.sameTgt.any.tot, 0)}` : ""}. 오차 ×${r.errBand.upMult.toFixed(1)}, ×${r.errBand.totMult.toFixed(1)}`),
+    kpi(`<i style="background:var(--val)"></i>가치 기준, 방어 하한 ($M)`, v ? `${m0(v.terms.up)} / ${m0(v.terms.tot, 0)}` : "산출 불가", r.terrOpen ? "권리 지역 선택 필요" : `목표 배분율 ${pc0(r.thetaTarget)}. ${floorText(r)}${r.valueAdd && r.valueAdd.k > 0 ? `. 추가 적응증 포함 시 ${m0(r.valueAdd.up)} / ${m0(r.valueAdd.tot, 0)}` : ""}`),
     kpi("오늘 기준 기대가치 (세전, 배분 전)", r.DV0rep.v == null ? "–" : `$${m0(r.DV0rep.v)}M`, r.DV0rep.v == null ? esc(r.dv0Warn || "") : dvText(r)),
     kpi("내재 피크매출", r.implied ? `$${m0(r.implied.peak, 0)}M` : "–", r.implied ? `현재 가정 ${r.implied.mult.toFixed(1)}배` : ""),
   ].join("");
@@ -1928,11 +2000,11 @@ function renderLoStrip() {
 function renderAssetStrip() {
   const MU = R.multi, neg = (MU ? MU.total : R.rnpv) < 0;
   $("#kpis").innerHTML = (MU ? `<div class="big"><div class="k">rNPV 합산 (세후, 적응증 ${MU.n}개)</div><div class="v${neg ? " neg" : ""}">$${fmt.usd(MU.total)}M</div><div class="s">${fmt.krw(MU.krw)}억원, 할인율 ${fmt.pct(R.disc)}</div><div class="s ta">평가 기준일 ${E.baseDate(S.baseYear)}</div><div class="s ta">주 적응증 $${fmt.usd(R.rnpv)}M, 아래 지표와 표는 주 적응증 기준</div>` : `<div class="big"><div class="k">rNPV (세후, 위험조정)</div><div class="v${neg ? " neg" : ""}">$${fmt.usd(R.rnpv)}M</div><div class="s">${fmt.krw(R.rnpvKRW)}억원, 할인율 ${fmt.pct(R.disc)}</div><div class="s ta">평가 기준일 ${E.baseDate(S.baseYear)}</div>`) + `${Math.abs(R.disc - R.discAlt) > 1e-9 ? `<div class="s ta" title="ASPE 신약개발 기회비용 11%(실질 수익률) 기준으로 다시 할인한 값">할인율 11% 기준 $${fmt.usd(R.rnpvAlt)}M</div>` : ""}<div class="s ta" title="모달리티와 바이오마커 PoS 보정을 빼고 치료영역 PoS만 쓴 값">PoS 보정 제외 시 $${fmt.usd(R.rnpvTA)}M</div></div>` + [
-    kpi("Unrisked NPV", `$${fmt.usd(R.unrisked)}M`, "성공 가정"),
-    kpi("누적 승인확률", fmt.pct(R.LOA), `${R.phases[E.PHASES.indexOf(S.stage)].name} → 승인`),
-    kpi("미국 승인", fmt.yr(R.apprYear), `LOE ${fmt.yr(R.reg.US.loe)}`),
-    kpi("합산 피크매출", `$${fmt.usd(R.peakTotal, 0)}M`, `미국 ${fmt.usd(R.reg.US.peak, 0)}`),
-    kpi("LOE 이후 비중", R.loeShare === null ? "n/m" : fmt.pct(R.loeShare), `판매 ${fmt.yr(R.sellYears)}년`),
+    kpi("Unrisked NPV", `$${fmt.usd(R.unrisked)}M`, "성공 가정", "c3"),
+    kpi("누적 승인확률", fmt.pct(R.LOA), `${R.phases[E.PHASES.indexOf(S.stage)].name} → 승인`, "c4"),
+    kpi("미국 승인", fmt.yr(R.apprYear), `LOE ${fmt.yr(R.reg.US.loe)}`, "c2"),
+    kpi("합산 피크매출", `$${fmt.usd(R.peakTotal, 0)}M`, `미국 ${fmt.usd(R.reg.US.peak, 0)}`, "c2"),
+    kpi("LOE 이후 비중", R.loeShare === null ? "n/m" : fmt.pct(R.loeShare), `판매 ${fmt.yr(R.sellYears)}년`, "c2"),
   ].join("");
   const rc = $("#rchip"); rc.textContent = MU ? `rNPV 합산 $${fmt.usd(MU.total)}M` : `rNPV $${fmt.usd(R.rnpv)}M`; rc.classList.toggle("neg", neg);
   if (!isMobile() && $("#tabs").children.length > 1) fitTopbar();
@@ -2362,7 +2434,7 @@ function drawRevenue(host, rows) {
   Y.forEach((y, i) => {
     const x = m.l + i * bw + 1, w = Math.max(1, bw - 2);
     let base = 0;
-    [["sUS", "--s1"], ["sEU", "--s2"], ["sKR", "--s3"]].forEach(([k, c], j, arr) => {
+    [["sUS", "--f1"], ["sEU", "--f2"], ["sKR", "--f3"]].forEach(([k, c], j, arr) => {
       const v = y[k]; if (v <= 0.0001) return;
       const y0 = ys(base), y1 = ys(base + v); base += v;
       const isTop = arr.slice(j + 1).every(([kk]) => y[kk] <= 0.0001);
@@ -2396,7 +2468,7 @@ function drawFcf(host) {
   Y.forEach((y, i) => {
     const x = m.l + i * bw + 1, w = Math.max(1, bw - 2), y0 = ys(0), y1 = ys(y.fcf);
     const top = Math.min(y0, y1), h = Math.abs(y1 - y0);
-    if (h > 0.2) s += `<rect x="${x}" y="${top}" width="${w}" height="${h}" rx="${Math.min(2, w / 3)}" fill="var(--s1)"/>`;
+    if (h > 0.2) s += `<rect x="${x}" y="${top}" width="${w}" height="${h}" rx="${Math.min(2, w / 3)}" fill="var(--f1)"/>`;
     if (y.year % 5 === 0) s += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${y.year}</text>`;
   });
   const pts = Y.map((y, i) => `${m.l + i * bw + bw / 2},${ys(y.cum)}`).join(" ");
@@ -2427,7 +2499,7 @@ function drawTornado(host) {
   T.forEach((x, i) => {
     const yc = m.t + i * rowH + rowH / 2, bh = 9;
     s += `<text class="lbl" x="${m.l - 8}" y="${yc + 4}" text-anchor="end">${esc(x.name.replace("(NDA/BLA)", ""))}</text>`;
-    [[x.dLo, "--s3", -bh - 1], [x.dHi, "--s1", 1]].forEach(([v, c, off]) => {
+    [[x.dLo, "--f3", -bh - 1], [x.dHi, "--f1", 1]].forEach(([v, c, off]) => {
       const a = xs(Math.min(0, v)), b = xs(Math.max(0, v));
       if (b - a > 0.3) s += `<rect x="${a}" y="${yc + off}" width="${b - a}" height="${bh}" rx="2" fill="var(${c})"/>`;
     });
@@ -2563,7 +2635,7 @@ function fitTopbar() {
 }
 function boot(hot) {
   S = defaultsAll();
-  initTheme(); buildLoInputs(); buildInputs(); coreBody().append(LO_CORE); buildFooter();
+  initTheme(); buildLoInputs(); buildInputs(); coreBody().append(LO_CORE); sideInit(); buildFooter();
   let draft = hot && hot.S ? hot.S : null;
   if (!draft) { try { const x = localStorage.getItem("rnpv_draft") || localStorage.getItem("lo_draft"); if (x) draft = JSON.parse(x); } catch (e) {} }
   const nLo = hot && hot.S ? 0 : importLo();
