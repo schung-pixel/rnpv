@@ -764,6 +764,9 @@ body:not([data-scr="pro"]) .tb-right { margin-left: auto !important; }
 @media (min-width: 821px) { .fin .hr, .fin .hr:has(> .kc:nth-child(7)), .fin .hr:not(:has(> .kc:nth-child(7))) { grid-template-columns: repeat(5, minmax(0, 1fr)); } .fin .hr:not(:has(> .kc:nth-child(7))) { grid-template-columns: repeat(5, minmax(0, 1fr)); } .fin .hr:has(> .kc:nth-child(7)) { grid-template-columns: repeat(6, minmax(0, 1fr)); } .fin .hr > .big { grid-column: 1 / -1; } }
 @media (min-width: 821px) and (max-width: 1180px) { .fin .hr:has(> .kc:nth-child(7)) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .ez-step .ez-ans { margin-top: 18px; padding: 20px; } .ez-step .ez-ans h4 { margin: 0; } .ez-step .ez-ans > p:last-child { margin-bottom: 0; }
+/* 이름과 저장 단추는 입력과 요약에만. 다른 탭은 표와 그림으로 바로 시작 */
+@media (min-width: 821px) { body:not([data-tab="sum"]) #hero { display: none; } body:not([data-tab="sum"]) .main { margin-top: 0; } }
+@media (max-width: 820px) { body[data-view="out"]:not([data-tab="sum"]) #hero { display: none; } body[data-view="out"]:not([data-tab="sum"]) .main { margin-top: 0; } }
 .ez-how { margin: 0 0 14px; } .ez-how h2 { font-size: 22px; margin: 0 0 4px; } .ez-how p { margin: 0; color: var(--muted); }
 </style>
 
@@ -2017,31 +2020,29 @@ function termRows(t, lic) {
   lic.sm.forEach((s, i) => rows.push([`판매 ${i + 1} (연매출 ${m0(s.th, 0)} 도달)`, s.amt, s.pv]));
   return rows;
 }
-function termCard(title, sub, t, lic, theta, verdict, pv, cls) {
+function termCard(title, sub, t, lic, pv, cls) {
   cls = cls || "";
   const rows = termRows(t, lic).map(([n, a, p]) => `<tr><td>${esc(n)}</td><td>${m0(a)}</td><td>${m0(p)}</td></tr>`).join("");
   const tiers = t.tiers.map((x, i) => `${(x[0] * 100).toFixed(1).replace(/\.0$/, "")}%${i < 2 ? " ~" + m0(x[1], 0) : " 초과"}`).join(", ");
   return `<div class="card ${cls || ""}"><h3>${title}<small>${sub}</small></h3>
     <div class="tbl-wrap"><table class="grid"><thead><tr><th>항목</th><th>명목</th><th>위험조정 PV</th></tr></thead><tbody>${rows}
     <tr><td>로열티 ${esc(tiers)}</td><td>–</td><td>${m0(lic.royPV)}</td></tr>
-    <tr><td><b>합계</b></td><td><b>${m0(t.tot, 0)}</b></td><td><b>${m0(pv)}</b></td></tr></tbody></table></div>
-    <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="note">배분율(세전)</span><b class="mono">${pc0(theta)}</b>${vbadge(verdict)}</div></div>`;
+    <tr><td><b>합계</b></td><td><b>${m0(t.tot, 0)}</b></td><td><b>${m0(pv)}</b></td></tr></tbody></table></div></div>`;
 }
 function renderSummary(body) {
   if (!LR) { body.innerHTML = `<div class="card"><h3>계산할 수 없음</h3><p class="note warn">${esc(LO_ERR || "")}</p></div>`; return; }
   const r = LR, t = r.timing, c = r.comps, v = r.value;
-  const vv = v ? LO.verdict(r.thetaTarget, r.opts.bands) : { code: "na", text: "산출 불가" };
   const parts = t.parts.map(([n, y]) => `${esc(n)} ${y.toFixed(2)}년`).join(" + ");
   const bars = (() => {
     if (!v) return "";
     const row = (lab, a, b, f) => { const mx = Math.max(a, b, 1e-9); return `<div class="sec">${lab}</div><span class="lab">시장</span><div class="tr m"><span style="width:${(a / mx) * 100}%"></span></div><span class="n">${f(a)}</span><span class="lab">가치</span><div class="tr w"><span style="width:${(b / mx) * 100}%"></span></div><span class="n">${f(b)}</span>`; };
-    return `<div class="card"><h3>시장 사례(요구 앵커) 대 가치 기준(방어 하한)<small>$M</small></h3><div class="cmpbar">${row("선급금", r.market.terms.up, v.terms.up, (x) => m0(x))}${row("총액", r.market.terms.tot, v.terms.tot, (x) => m0(x, 0))}${row("라이선서 수취액 위험조정 PV", r.market.pv, v.pv, (x) => m0(x))}${row("배분율(세전)", r.theta || 0, r.thetaTarget, (x) => pc0(x))}</div>
+    return `<div class="card"><h3>시장 사례(요구 앵커) 대 가치 기준(방어 하한)<small>$M</small></h3><div class="cmpbar">${row("선급금", r.market.terms.up, v.terms.up, (x) => m0(x))}${row("총액", r.market.terms.tot, v.terms.tot, (x) => m0(x, 0))}${row("라이선서 수취액 위험조정 PV", r.market.pv, v.pv, (x) => m0(x))}</div>
       <p class="note" style="margin-top:10px">협상에서 시장 사례는 요구 조건의 출발점, 가치 기준은 내려가지 않을 하한으로 봅니다. 두 조건의 격차가 클수록 유사 거래의 조건이 이 자산의 현재 매출 가정으로는 설명되지 않는다는 뜻입니다.${r.reach.miss > 0 ? " " + esc(reachText(r)) + "입니다." : ""}</p></div>`;
   })();
   body.innerHTML = `
   <div class="cols2">
-    ${termCard("시장 사례(요구 앵커)", `유사 거래 ${c.sample.length}건${r.mix ? `과 직전 단계 ${r.mix.prev.sample.length}건` : ""} ${esc(LO_LISTS.level[{ q1: 0, med: 1, q3: 2, mean: 3 }[r.level]])}, 완화 ${c.level}단계, $M`, r.market.terms, r.market.lic, r.theta, r.add ? r.verdict : r.judge, r.market.pv, "mkt")}
-    ${v ? termCard("가치 기준(방어 하한)", `목표 배분율 ${pc0(r.thetaTarget)} 역산, 배율 ${r.k.toFixed(3)}`, v.terms, v.lic, r.thetaTarget, vv, v.pv, "val") : `<div class="card w-bad"><h3>가치 기준(방어 하한)<small>산출 불가</small></h3><p class="${r.neg ? "" : "note"}">${r.terrOpen ? "넘기는 권리 지역을 골라야 계산합니다." : r.vNonPos ? `기술이전 시점 세전 자산 rNPV가 ${m0(r.V)}로 0 이하라 목표 배분율에 맞춘 조건을 만들 수 없습니다.${r.neg ? " " + esc(r.neg.text) + "." + (r.neg.be ? ` 피크매출이 지금 가정의 ${r.neg.be.toFixed(1)}배면 0이 됩니다.` : "") : " 매출 가정을 확인하세요."}` : `로열티 현재가치(${m0(r.market.lic.royPV)})만으로 목표 배분율 ${pc0(r.thetaTarget)}의 몫(${m0(r.thetaTarget * r.V)})을 넘습니다. 로열티율을 낮추거나 목표 배분율을 올려 보세요.`}</p></div>`}
+    ${termCard("시장 사례(요구 앵커)", `유사 거래 ${c.sample.length}건${r.mix ? `과 직전 단계 ${r.mix.prev.sample.length}건` : ""} ${esc(LO_LISTS.level[{ q1: 0, med: 1, q3: 2, mean: 3 }[r.level]])}, 완화 ${c.level}단계, $M`, r.market.terms, r.market.lic, r.market.pv, "mkt")}
+    ${v ? termCard("가치 기준(방어 하한)", `목표 배분율 ${pc0(r.thetaTarget)} 역산, 배율 ${r.k.toFixed(3)}`, v.terms, v.lic, v.pv, "val") : `<div class="card w-bad"><h3>가치 기준(방어 하한)<small>산출 불가</small></h3><p class="${r.neg ? "" : "note"}">${r.terrOpen ? "넘기는 권리 지역을 골라야 계산합니다." : r.vNonPos ? `기술이전 시점 세전 자산 rNPV가 ${m0(r.V)}로 0 이하라 목표 배분율에 맞춘 조건을 만들 수 없습니다.${r.neg ? " " + esc(r.neg.text) + "." + (r.neg.be ? ` 피크매출이 지금 가정의 ${r.neg.be.toFixed(1)}배면 0이 됩니다.` : "") : " 매출 가정을 확인하세요."}` : `로열티 현재가치(${m0(r.market.lic.royPV)})만으로 목표 배분율 ${pc0(r.thetaTarget)}의 몫(${m0(r.thetaTarget * r.V)})을 넘습니다. 로열티율을 낮추거나 목표 배분율을 올려 보세요.`}</p></div>`}
   </div>
   <div class="cols2 top ord"><div class="stk">
     <div class="card o1"><h3>rNPV 합리성<small>기술이전 시점 기준</small></h3><div class="tbl-wrap"><table class="grid kv"><tbody>
@@ -2601,6 +2602,7 @@ function openMoreMenu() {
   if (MENU.anchor === btn) { closeMenu(); return; }
   openMenu(btn, [
     { label: `저장한 시나리오${store.list.length ? " (" + store.list.length + ")" : ""}`, pick: openScenarios },
+    { label: "지금 시나리오 저장", pick: saveScenario },
     { label: "모든 항목 순서대로 입력", pick: () => openWizard() },
     { label: "문장으로 입력", pick: () => openNl() },
     { label: "제출용 엑셀 내보내기", pick: exportXlsx },
